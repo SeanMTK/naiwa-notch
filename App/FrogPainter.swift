@@ -212,8 +212,8 @@ final class FrogPainter {
             fullInk.restoreGState()
         }
         oval(in: fullInk, head.x, head.y, 41, 41, 0xf9be46)
-        oval(in: fullInk, hip.x + (43 + bulge * 0.65) * d, hip.y - 38,
-             35 + bulge * 0.42, 38 + bulge * 0.16, 0xffdbab)
+        oval(in: fullInk, hip.x + (43 + bulge * 0.50) * d, hip.y - 38,
+             35 + bulge * 0.34, 38 + bulge * 0.12, 0xffdbab)
         fullInk.restoreGState()
 
         let side: CGFloat = d < 0 ? -1 : 1
@@ -222,6 +222,7 @@ final class FrogPainter {
             || face.eyesClosed > 0.12
             || face.smile > 0.08
             || face.yawn > 0.08
+            || face.sideGlance > 0.05
 
         if profile > 0.86 && !useProceduralProfileFace {
             fullInk.saveGState()
@@ -255,9 +256,14 @@ final class FrogPainter {
                     fullInk.addPath(lid)
                     fullInk.strokePath()
                 } else {
+                    let glanceShift = -5.2 * face.sideGlance * size
                     oval(in: fullInk, x, head.y - 17, 15 * size, 15, 0x819c39)
-                    oval(in: fullInk, x + 2 * d, head.y - 17, 8 * size, 9, 0x302012)
-                    oval(in: fullInk, x + 2 * d, head.y - 20, 2 * size, 2, 0xeac987)
+                    if face.sideGlance > 0.1 {
+                        // Subtle brighter sclera crescent opposite the side-glancing pupil ("惊鸿一瞥")
+                        oval(in: fullInk, x + 5.5 * face.sideGlance * size, head.y - 17, 6.5 * size, 9, 0x99b852, alpha: 0.72 * face.sideGlance)
+                    }
+                    oval(in: fullInk, x + 2 * d + glanceShift, head.y - 17 + 1.5 * face.sideGlance, 8 * size, 9, 0x302012)
+                    oval(in: fullInk, x + 2 * d + glanceShift, head.y - 20 + 1.5 * face.sideGlance, 2 * size, 2, 0xeac987)
                     if face.eyesClosed > 0.08 {
                         let lidDrop = 3 + 22 * face.eyesClosed
                         fullInk.saveGState()
@@ -267,7 +273,7 @@ final class FrogPainter {
                         line(in: fullInk,
                              CGPoint(x: x - 12 * size, y: head.y - 34 + lidDrop),
                              CGPoint(x: x + 12 * size, y: head.y - 34 + lidDrop),
-                             width: 2.6, color: 0x5c3615, alpha: min(1, face.eyesClosed * 2))
+                             width: face.sideGlance > 0.2 ? 3.0 : 2.6, color: 0x5c3615, alpha: min(1, face.eyesClosed * 2))
                     }
                 }
             }
