@@ -14,14 +14,12 @@ final class FrogPainter {
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     private let sprite: CGImage
     private let dumbbell: CGImage
-    private let blanket: CGImage
     private let armMask: CGPath
     private let legMask: CGPath
 
-    init(sprite: CGImage, dumbbell: CGImage, blanket: CGImage) {
+    init(sprite: CGImage, dumbbell: CGImage) {
         self.sprite = sprite
         self.dumbbell = dumbbell
-        self.blanket = blanket
         // Trace the curved arm and the entire leg including the original fingers
         // and toes. The rounded roots overlap the body throughout the rotation.
         let arm = CGMutablePath()
@@ -109,7 +107,7 @@ final class FrogPainter {
         }
     }
 
-    // MARK: - BedtimeSleep Rendering (Bed Layers, Folded Blanket, Expressions & Floating Zzz)
+    // MARK: - BedtimeSleep Rendering (Supine Belly-Up Sleep, Breathing Bulge & Floating Zzz)
 
     func draw(_ pose: BedtimeSleep, in layout: StudyRoomLayout) {
         fullInk.clear(Self.fullSurface)
@@ -138,235 +136,29 @@ final class FrogPainter {
         if pose.grounded > 0 {
             oval(in: fullInk, pose.hip.x, BedtimeSleep.floorY, 64, 8, 0x472719, alpha: 0.22 * pose.grounded)
         }
-
-        if !pose.frogBehindBlanket {
-            // Walking to bed, peeling blanket, hopping off, and smoothing blanket: bed -> frog foreground
-            if pose.bedLayerActive { drawDynamicBlanket(pose) }
-            if pose.active > 0 {
-                fullInk.saveGState()
-                fullInk.setAlpha(pose.active)
-                fullInk.beginTransparencyLayer(auxiliaryInfo: nil)
-                drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: depth)
-                drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: depth)
-                drawSleepTorsoAndFace(pose)
-                if depth < 0.55 {
-                    fullInk.saveGState()
-                    fullInk.setAlpha(1 - depth / 0.55)
-                    drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: 0)
-                    drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: 0)
-                    fullInk.restoreGState()
-                }
-                drawLimb(in: fullInk, root: nearLeg.root, angle: nearLeg.angle, reflected: nearLeg.reflected, arm: false, depth: 0)
-                drawLimb(in: fullInk, root: nearArm.root, angle: nearArm.angle, reflected: nearArm.reflected, arm: true, depth: 0)
-                fullInk.endTransparencyLayer()
-                fullInk.restoreGState()
-            }
-        } else {
-            // Sitting on bed, lying down, sleeping, waking: bed base -> frog body -> blanket foreground -> peeking cuff paw
-            if pose.active > 0 {
-                fullInk.saveGState()
-                fullInk.setAlpha(pose.active)
-                let minY = Self.fullSurface.minY
-                let fullW = Self.fullSurface.width
-                if pose.lyingFactor > 0.5 {
-                    fullInk.clip(to: CGRect(x: 0, y: minY, width: fullW, height: 207 - minY))
-                }
-                if pose.blanketMound > 0.6 {
-                    let safeDomeY = 148 - (BedtimeSleep.quiltMoundMaxHeightPx * pose.blanketMound + BedtimeSleep.breathLiftPx * pose.sleepBreath)
-                    fullInk.clip(to: [
-                        CGRect(x: 0, y: minY, width: 214, height: 207 - minY),
-                        CGRect(x: 214, y: safeDomeY + 8, width: fullW - 214, height: max(0, 207 - (safeDomeY + 8)))
-                    ])
-                }
-                fullInk.beginTransparencyLayer(auxiliaryInfo: nil)
-                drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: depth)
-                drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: depth)
-                drawSleepTorsoAndFace(pose)
-                if depth < 0.55 {
-                    fullInk.saveGState()
-                    fullInk.setAlpha(1 - depth / 0.55)
-                    drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: 0)
-                    if !farArm.inFrontOfBlanket {
-                        drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: 0)
-                    }
-                    fullInk.restoreGState()
-                }
-                drawLimb(in: fullInk, root: nearLeg.root, angle: nearLeg.angle, reflected: nearLeg.reflected, arm: false, depth: 0)
-                if !nearArm.inFrontOfBlanket {
-                    drawLimb(in: fullInk, root: nearArm.root, angle: nearArm.angle, reflected: nearArm.reflected, arm: true, depth: 0)
-                }
-                fullInk.endTransparencyLayer()
-                fullInk.restoreGState()
-            }
-
-            drawDynamicBlanket(pose)
-
-            // Paw resting over blanket cuff or lifting to rub eye on wake-up
-            if pose.active > 0 && (armR.inFrontOfBlanket || armL.inFrontOfBlanket) {
-                fullInk.saveGState()
-                fullInk.setAlpha(pose.active)
-                if pose.blanketMound > 0.45 {
-                    let minY = Self.fullSurface.minY
-                    fullInk.clip(to: CGRect(x: 0, y: minY, width: 218, height: 208 - minY))
-                }
-                if armL.inFrontOfBlanket {
-                    drawLimb(in: fullInk, root: armL.root, angle: armL.angle, reflected: armL.reflected, arm: true, depth: 0)
-                }
-                if armR.inFrontOfBlanket {
-                    drawLimb(in: fullInk, root: armR.root, angle: armR.angle, reflected: armR.reflected, arm: true, depth: 0)
-                }
-                fullInk.restoreGState()
-            }
-        }
-    }
-
-    private func drawDynamicBlanket(_ pose: BedtimeSleep) {
-        let open = pose.blanketOpenProgress
-        let br = BedtimeSleep.bedPatchRect
-        let mound = pose.blanketMound
-        let breathLift = BedtimeSleep.breathLiftPx * pose.sleepBreath
-        let creaseX = BedtimeSleep.blanketClosedX + (BedtimeSleep.blanketOpenX - BedtimeSleep.blanketClosedX) * open
-
-        // 1. Cozy quilt mound arching smoothly over the tucked-in sleeping frog (collapses to 0 when bed empty)
-        if mound > 0.02 {
-            let domeLeft = max(BedtimeSleep.blanketClosedX, creaseX)
-            let domeRight: CGFloat = 406
-            if domeRight - domeLeft > 42 {
-                let domePeakY = 148 - (BedtimeSleep.quiltMoundMaxHeightPx * mound + breathLift)
-                let peakX = min(domeRight - 36, max(domeLeft + 34, 256))
-                let c1x = domeLeft + 2
-                let c2x = max(domeLeft + 12, peakX - 42)
-                let c3x = min(domeRight - 20, peakX + 58)
-                let c4x = domeRight - 42
-
-                let dome = CGMutablePath()
-                dome.move(to: CGPoint(x: domeLeft, y: 175))
-                dome.addCurve(to: CGPoint(x: peakX, y: domePeakY),
-                              control1: CGPoint(x: c1x, y: domePeakY + 8),
-                              control2: CGPoint(x: c2x, y: domePeakY - 2))
-                dome.addCurve(to: CGPoint(x: domeRight, y: 148),
-                              control1: CGPoint(x: c3x, y: domePeakY + 2),
-                              control2: CGPoint(x: c4x, y: 146))
-                dome.addLine(to: CGPoint(x: domeRight, y: 184))
-                dome.addLine(to: CGPoint(x: domeLeft, y: 184))
-                dome.closeSubpath()
-
-                fullInk.saveGState()
-                fullInk.addPath(dome)
-                fullInk.clip()
-                color(in: fullInk, 0x88a5a1)
-                fullInk.fill(CGRect(x: domeLeft - 2, y: domePeakY - 6, width: domeRight - domeLeft + 10, height: 110))
-                color(in: fullInk, 0x789692)
-                fullInk.fill(CGRect(x: domeLeft - 2, y: domePeakY + 34, width: domeRight - domeLeft + 10, height: 70))
-                if domeLeft <= 238 {
-                    let cuffSeam = CGMutablePath()
-                    cuffSeam.move(to: CGPoint(x: 240, y: domePeakY + 2))
-                    cuffSeam.addQuadCurve(to: CGPoint(x: 248, y: 178), control: CGPoint(x: 249, y: domePeakY + 42))
-                    fullInk.setStrokeColor(red: 0x5c / 255.0, green: 0x79 / 255.0, blue: 0x77 / 255.0, alpha: 0.78 * mound)
-                    fullInk.setLineWidth(3.2)
-                    fullInk.addPath(cuffSeam)
-                    fullInk.strokePath()
-                }
-                fullInk.restoreGState()
-
-                let topEdge = CGMutablePath()
-                topEdge.move(to: CGPoint(x: domeLeft, y: 170))
-                topEdge.addCurve(to: CGPoint(x: peakX, y: domePeakY),
-                                 control1: CGPoint(x: c1x, y: domePeakY + 8),
-                                 control2: CGPoint(x: c2x, y: domePeakY - 2))
-                topEdge.addCurve(to: CGPoint(x: domeRight, y: 148),
-                                 control1: CGPoint(x: c3x, y: domePeakY + 2),
-                                 control2: CGPoint(x: c4x, y: 146))
-                fullInk.setStrokeColor(red: 0x4b / 255.0, green: 0x67 / 255.0, blue: 0x67 / 255.0, alpha: mound)
-                fullInk.setLineWidth(3.6)
-                fullInk.addPath(topEdge)
-                fullInk.strokePath()
-            }
+        if pose.lyingFactor > 0.05 {
+            oval(in: fullInk, 254, 183, 98 * pose.lyingFactor, 6, 0x3b4d4c, alpha: 0.20 * pose.lyingFactor)
         }
 
-        // 2. Extracted pixel-art blanket skirt clipped from creaseX to foot of bed (exact 1:1 match at open == 0)
-        fullInk.saveGState()
-        fullInk.clip(to: CGRect(x: creaseX, y: br.minY - 6, width: br.maxX - creaseX + 4, height: br.height + 10))
-        fullInk.saveGState()
-        fullInk.translateBy(x: br.minX, y: br.maxY)
-        fullInk.scaleBy(x: 1, y: -1)
-        fullInk.draw(blanket, in: CGRect(origin: .zero, size: br.size))
-        fullInk.restoreGState()
-        if mound > 0.15 {
-            let blendLeft = max(194, creaseX + 2)
-            let blendW = max(0, min(404, br.maxX - 4) - blendLeft)
-            if blendW > 2 {
-                color(in: fullInk, 0x789692, alpha: mound * 0.94)
-                fullInk.fill(CGRect(x: blendLeft, y: 145, width: blendW, height: 34))
-                color(in: fullInk, 0x88a5a1, alpha: mound * 0.55)
-                fullInk.fill(CGRect(x: blendLeft, y: 145, width: max(0, blendW - 6), height: 14))
-                if blendLeft <= 246 {
-                    color(in: fullInk, 0x5c7977, alpha: mound * 0.85)
-                    fullInk.fill(CGRect(x: 246, y: 146, width: 3.2, height: 36))
-                }
-                if creaseX <= 193 {
-                    color(in: fullInk, 0x4b6767, alpha: mound)
-                    fullInk.fill(CGRect(x: 190, y: 158, width: 4, height: 55))
-                }
+        if pose.active > 0 {
+            fullInk.saveGState()
+            fullInk.setAlpha(pose.active)
+            fullInk.beginTransparencyLayer(auxiliaryInfo: nil)
+            drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: depth)
+            drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: depth)
+            drawSleepTorsoAndFace(pose)
+            if depth < 0.55 {
+                fullInk.saveGState()
+                fullInk.setAlpha(1 - depth / 0.55)
+                drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: 0)
+                drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: 0)
+                fullInk.restoreGState()
             }
+            drawLimb(in: fullInk, root: nearLeg.root, angle: nearLeg.angle, reflected: nearLeg.reflected, arm: false, depth: 0)
+            drawLimb(in: fullInk, root: nearArm.root, angle: nearArm.angle, reflected: nearArm.reflected, arm: true, depth: 0)
+            fullInk.endTransparencyLayer()
+            fullInk.restoreGState()
         }
-        fullInk.restoreGState()
-
-        // 3. Curved Bezier folded blanket flap with soft light inner lining whenever open > 0.01
-        guard open > 0.01 else { return }
-        let pull = pose.blanketPullLift
-        let flapW = min(open * 116, 94)
-        let topY: CGFloat = 148 - 22 * pull
-        let frontY: CGFloat = 178 - 10 * pull
-        let botY: CGFloat = 213 - 4 * pull
-        let rightX = min(474, creaseX + flapW)
-
-        fullInk.saveGState()
-        let shadow = CGMutablePath()
-        shadow.move(to: CGPoint(x: creaseX + 4, y: topY + 8))
-        shadow.addQuadCurve(to: CGPoint(x: rightX + 8, y: frontY + 4),
-                            control: CGPoint(x: (creaseX + rightX) / 2, y: topY + 2))
-        shadow.addLine(to: CGPoint(x: rightX + 6, y: botY + 2))
-        shadow.addQuadCurve(to: CGPoint(x: creaseX - 2, y: botY + 2),
-                            control: CGPoint(x: (creaseX + rightX) / 2, y: botY + 4))
-        shadow.closeSubpath()
-        color(in: fullInk, 0x3a5252, alpha: 0.28 * min(1, open * 2.5))
-        fullInk.addPath(shadow)
-        fullInk.fillPath()
-
-        let flap = CGMutablePath()
-        flap.move(to: CGPoint(x: creaseX, y: 150))
-        flap.addCurve(to: CGPoint(x: rightX, y: topY + 4),
-                      control1: CGPoint(x: creaseX + flapW * 0.28, y: topY - 12 * pull),
-                      control2: CGPoint(x: creaseX + flapW * 0.72, y: topY - 6 * pull))
-        flap.addCurve(to: CGPoint(x: rightX - 4, y: botY),
-                      control1: CGPoint(x: rightX + 8, y: frontY),
-                      control2: CGPoint(x: rightX + 4, y: botY - 8))
-        flap.addQuadCurve(to: CGPoint(x: creaseX, y: 213),
-                          control: CGPoint(x: creaseX + flapW * 0.48, y: botY + 3))
-        flap.addCurve(to: CGPoint(x: creaseX, y: 150),
-                      control1: CGPoint(x: creaseX - 10, y: 196),
-                      control2: CGPoint(x: creaseX - 9, y: 164))
-        flap.closeSubpath()
-
-        fullInk.saveGState()
-        fullInk.addPath(flap)
-        fullInk.clip()
-        color(in: fullInk, 0xdbe7e2)
-        fullInk.fill(CGRect(x: creaseX - 14, y: topY - 20, width: flapW + 30, height: 100))
-        color(in: fullInk, 0xc3d5cf)
-        fullInk.fill(CGRect(x: creaseX - 14, y: frontY, width: flapW + 30, height: 50))
-        color(in: fullInk, 0x83a4a0)
-        fullInk.fill(CGRect(x: creaseX - 12, y: topY - 10, width: 14, height: 95))
-        color(in: fullInk, 0x9cb9b5)
-        fullInk.fill(CGRect(x: creaseX - 8, y: topY - 10, width: 6, height: 95))
-        fullInk.restoreGState()
-
-        fullInk.setStrokeColor(red: 0x4b / 255.0, green: 0x67 / 255.0, blue: 0x67 / 255.0, alpha: 1)
-        fullInk.setLineWidth(3.2)
-        fullInk.addPath(flap)
-        fullInk.strokePath()
-        fullInk.restoreGState()
     }
 
     private func drawSleepTorsoAndFace(_ pose: BedtimeSleep) {
@@ -375,20 +167,65 @@ final class FrogPainter {
         let d = pose.facing
         let f = pose.front
         let face = pose.faceState
+        let bulge = pose.bellyBulgePx
 
         fullInk.saveGState()
         fullInk.translateBy(x: hip.x, y: hip.y)
         fullInk.rotate(by: pose.bodyAngle)
         fullInk.translateBy(x: -hip.x, y: -hip.y)
 
-        drawTorso(in: fullInk, head: head, hip: hip, d: d, bellyAlpha: 1)
+        // Torso with breathing round-belly expansion visible from the side when lying face-up
+        let body = CGMutablePath()
+        body.move(to: CGPoint(x: head.x, y: head.y - 44))
+        for side: CGFloat in [1, -1] {
+            let bellyExtra = (side * d > 0.2) ? bulge * max(0, side * d) : 0
+            let crown = CGPoint(x: head.x, y: head.y - 44)
+            let cheek = CGPoint(x: head.x + 43 * side, y: head.y + 3)
+            let flank = CGPoint(x: hip.x + (64 + bellyExtra) * side + 3 * d, y: hip.y - 34)
+            let base = CGPoint(x: hip.x, y: hip.y + 17)
+            let brow = CGPoint(x: head.x + 28 * side, y: crown.y)
+            let temple = CGPoint(x: cheek.x - 2 * side, y: head.y - 25)
+            let chin = CGPoint(x: cheek.x - side * max(0, side * d) * 13, y: head.y + 26)
+            let chest = CGPoint(x: flank.x + bellyExtra * 0.25 * side, y: hip.y - 70)
+            let thigh = CGPoint(x: flank.x, y: hip.y + 9)
+            let bottom = CGPoint(x: hip.x + 31 * side, y: base.y)
+            if side > 0 {
+                body.addCurve(to: cheek, control1: brow, control2: temple)
+                body.addCurve(to: flank, control1: chin, control2: chest)
+                body.addCurve(to: base, control1: thigh, control2: bottom)
+            } else {
+                body.addCurve(to: flank, control1: bottom, control2: thigh)
+                body.addCurve(to: cheek, control1: chest, control2: chin)
+                body.addCurve(to: crown, control1: temple, control2: brow)
+            }
+        }
+        fullInk.saveGState()
+        fullInk.addPath(body)
+        fullInk.clip()
+        for (dx, dy, tint) in [(0.0, 0.0, 0x985719), (2.0, -3.0, 0xd18d26),
+                               (6.0, -7.0, 0xeaa435), (11.0, -12.0, 0xf9be46)] {
+            fullInk.saveGState()
+            fullInk.translateBy(x: dx * d, y: dy)
+            color(in: fullInk, tint)
+            fullInk.addPath(body)
+            fullInk.fillPath()
+            fullInk.restoreGState()
+        }
+        oval(in: fullInk, head.x, head.y, 41, 41, 0xf9be46)
+        oval(in: fullInk, hip.x + (43 + bulge * 0.65) * d, hip.y - 38,
+             35 + bulge * 0.42, 38 + bulge * 0.16, 0xffdbab)
+        fullInk.restoreGState()
 
         let side: CGFloat = d < 0 ? -1 : 1
         let profile = abs(d)
-        if profile > 0.86 {
-            let alpha = min(1, (profile - 0.86) / 0.14)
+        let useProceduralProfileFace = pose.lyingFactor > 0.08
+            || face.eyesClosed > 0.12
+            || face.smile > 0.08
+            || face.yawn > 0.08
+
+        if profile > 0.86 && !useProceduralProfileFace {
             fullInk.saveGState()
-            fullInk.setAlpha(alpha)
+            fullInk.setAlpha(min(1, (profile - 0.86) / 0.14))
             fullInk.translateBy(x: head.x, y: head.y)
             fullInk.scaleBy(x: side, y: 1)
             fullInk.translateBy(x: -329, y: -79)
@@ -396,16 +233,12 @@ final class FrogPainter {
                               CGRect(x: 275, y: 40, width: 104, height: 51)])
             stamp(in: fullInk)
             fullInk.restoreGState()
-            if face.eyesClosed > 0.15 {
-                let lidH = 14 * face.eyesClosed
-                color(in: fullInk, 0xf9be46, alpha: alpha)
-                fullInk.fill(CGRect(x: head.x + side * 2 - 18, y: head.y - 33, width: 36, height: lidH))
-            }
         }
 
-        if profile < 1 {
+        if profile < 1 || useProceduralProfileFace {
+            let alpha: CGFloat = useProceduralProfileFace ? 1.0 : min(1, (1 - profile) / 0.14)
             fullInk.saveGState()
-            fullInk.setAlpha(min(1, (1 - profile) / 0.14))
+            fullInk.setAlpha(alpha)
             for near in [true, false] {
                 let size = near ? 1 : min(1, (0.6 - profile) / 0.44)
                 if size < 0.1 { continue }
@@ -439,9 +272,13 @@ final class FrogPainter {
                 }
             }
 
-            if face.blush > 0.05 && f > 0.4 {
-                oval(in: fullInk, head.x - 28, head.y + 1, 7.5, 4.5, 0xef7456, alpha: face.blush * 0.75)
-                oval(in: fullInk, head.x + 28, head.y + 1, 7.5, 4.5, 0xef7456, alpha: face.blush * 0.75)
+            if face.blush > 0.05 {
+                if f > 0.4 {
+                    oval(in: fullInk, head.x - 28, head.y + 1, 7.5, 4.5, 0xef7456, alpha: face.blush * 0.75)
+                    oval(in: fullInk, head.x + 28, head.y + 1, 7.5, 4.5, 0xef7456, alpha: face.blush * 0.75)
+                } else {
+                    oval(in: fullInk, head.x + 12 * side, head.y + 4, 7.0, 4.5, 0xef7456, alpha: face.blush * 0.72)
+                }
             }
 
             let mouth = CGPoint(x: head.x + d * 47, y: head.y - 3 + max(0, f) * 10)
@@ -451,7 +288,7 @@ final class FrogPainter {
                 oval(in: fullInk, mouth.x - 6 * d, mouth.y + 1, r * 0.85, r, 0x663a13)
                 oval(in: fullInk, mouth.x - 6 * d, mouth.y + 2, r * 0.52, r * 0.65, 0xd86b54)
             } else if face.eyesClosed >= 0.85 || face.smile > 0.15 {
-                let curveDepth = face.smile > 0.15 ? (5.5 * face.smile) : 3.2
+                let curveDepth = face.smile > 0.15 ? (5.5 * face.smile) : 3.4
                 let sm = CGMutablePath()
                 sm.move(to: CGPoint(x: mouth.x - 6 * d - 7, y: mouth.y - 0.5))
                 sm.addQuadCurve(to: CGPoint(x: mouth.x - 6 * d + 7, y: mouth.y - 0.5),

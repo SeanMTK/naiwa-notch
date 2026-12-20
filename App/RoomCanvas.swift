@@ -11,8 +11,6 @@ struct RoomArtwork {
     let seatedFrog: CGImage
     let dumbbell: CGImage
     let emptyDumbbellRack: NSImage
-    let bedSheetBase: NSImage
-    let blanketForeground: CGImage
     let wall: NSImage
     let wallAndBaseboard: NSImage
     let floorboard: NSImage
@@ -34,9 +32,6 @@ struct RoomArtwork {
         seatedFrog = try Self.isolateFrog(in: room)
         dumbbell = try Self.isolateDumbbell(in: room)
         emptyDumbbellRack = try Self.buildEmptyDumbbellRack(in: room)
-        let bedLayers = try Self.extractBedLayers(in: room)
-        bedSheetBase = bedLayers.base
-        blanketForeground = bedLayers.blanket
         wall = try Self.crop(room, to: CGRect(x: 840, y: 66, width: 540, height: 220))
         wallAndBaseboard = try Self.crop(room, to: CGRect(x: 895, y: 65, width: 100, height: 280))
         floorboard = try Self.crop(room, to: CGRect(x: 873, y: 301, width: 135, height: 20))
@@ -177,100 +172,6 @@ struct RoomArtwork {
         }
         guard let patch = outCtx.makeImage() else { throw LoadingError.invalidImage("StudyRoom") }
         return NSImage(cgImage: patch, size: patchRect.size)
-    }
-
-    private static func extractBedLayers(in room: CGImage) throws -> (base: NSImage, blanket: CGImage) {
-        let br = BedtimeSleep.bedPatchRect
-        let width = Int(br.width)
-        let height = Int(br.height)
-        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        let origRect = br.offsetBy(dx: 42, dy: 65)
-        let sampleRect = CGRect(x: 42 + 140, y: 65 + Int(br.minY), width: 6, height: height)
-
-        guard let origCrop = room.cropping(to: origRect),
-              let sampleCrop = room.cropping(to: sampleRect),
-              let origCtx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: srgb,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let opx = origCtx.data?.assumingMemoryBound(to: UInt8.self),
-              let sampleCtx = CGContext(data: nil, width: 6, height: height, bitsPerComponent: 8,
-                                        bytesPerRow: 24, space: srgb,
-                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let spx = sampleCtx.data?.assumingMemoryBound(to: UInt8.self),
-              let baseCtx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: srgb,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let bpx = baseCtx.data?.assumingMemoryBound(to: UInt8.self),
-              let blankCtx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                       bytesPerRow: width * 4, space: srgb,
-                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let kpx = blankCtx.data?.assumingMemoryBound(to: UInt8.self) else {
-            throw LoadingError.invalidImage("StudyRoom")
-        }
-
-        origCtx.draw(origCrop, in: CGRect(x: 0, y: 0, width: width, height: height))
-        sampleCtx.draw(sampleCrop, in: CGRect(x: 0, y: 0, width: 6, height: height))
-
-        for y in 0..<height {
-            let worldY = Int(br.minY) + y
-            var sr = 0, sg = 0, sb = 0
-            for sx in 0..<6 {
-                let so = (y * 6 + sx) * 4
-                sr += Int(spx[so])
-                sg += Int(spx[so + 1])
-                sb += Int(spx[so + 2])
-            }
-            let mr = UInt8(sr / 6), mg = UInt8(sg / 6), mb = UInt8(sb / 6)
-
-            for x in 0..<width {
-                let worldX = Int(br.minX) + x
-                let o = (y * width + x) * 4
-                let r = Int(opx[o]), g = Int(opx[o + 1]), b = Int(opx[o + 2])
-                let isWall = (g > r + 20 && g > b + 8 && r > 125)
-                let isCreamPillow = (r > 192 && g > 176 && b > 145 && r > b + 15)
-                let isWoodRail = (r > b + 24 && worldY >= 205)
-                let isBlanket = !isWall && !isCreamPillow && !isWoodRail
-                    && worldX >= 190 && worldX <= 478 && worldY >= 144 && worldY <= 215
-
-                if isBlanket {
-                    kpx[o] = UInt8(r); kpx[o + 1] = UInt8(g); kpx[o + 2] = UInt8(b); kpx[o + 3] = 255
-                } else {
-                    kpx[o] = 0; kpx[o + 1] = 0; kpx[o + 2] = 0; kpx[o + 3] = 0
-                }
-
-                if !isBlanket {
-                    bpx[o] = UInt8(r); bpx[o + 1] = UInt8(g); bpx[o + 2] = UInt8(b); bpx[o + 3] = 255
-                } else if worldX >= 474 {
-                    if worldY < 176 {
-                        bpx[o] = 143; bpx[o + 1] = 174; bpx[o + 2] = 158; bpx[o + 3] = 255
-                    } else if worldY < 206 {
-                        bpx[o] = 148; bpx[o + 1] = 132; bpx[o + 2] = 112; bpx[o + 3] = 255
-                    } else {
-                        bpx[o] = 112; bpx[o + 1] = 72; bpx[o + 2] = 43; bpx[o + 3] = 255
-                    }
-                } else if worldY < 156 {
-                    bpx[o] = 143; bpx[o + 1] = 174; bpx[o + 2] = 158; bpx[o + 3] = 255
-                } else if worldY < 160 {
-                    bpx[o] = 196; bpx[o + 1] = 178; bpx[o + 2] = 152; bpx[o + 3] = 255
-                } else if worldY < 178 {
-                    let shade = worldX > 456 ? -18 : 0
-                    bpx[o] = UInt8(242 + shade); bpx[o + 1] = UInt8(226 + shade); bpx[o + 2] = UInt8(198 + shade); bpx[o + 3] = 255
-                } else if worldY < 206 {
-                    let shade = worldX > 456 ? -22 : 0
-                    bpx[o] = UInt8(max(0, Int(mr) + shade))
-                    bpx[o + 1] = UInt8(max(0, Int(mg) + shade))
-                    bpx[o + 2] = UInt8(max(0, Int(mb) + shade))
-                    bpx[o + 3] = 255
-                } else {
-                    bpx[o] = mr; bpx[o + 1] = mg; bpx[o + 2] = mb; bpx[o + 3] = 255
-                }
-            }
-        }
-
-        guard let baseImg = baseCtx.makeImage(), let blanketImg = blankCtx.makeImage() else {
-            throw LoadingError.invalidImage("StudyRoom")
-        }
-        return (NSImage(cgImage: baseImg, size: br.size), blanketImg)
     }
 
     private static func frogHead(from image: CGImage) throws -> NSImage {
@@ -476,8 +377,7 @@ final class RoomCanvas: FlippedView {
     init(metrics: NotchMetrics, artwork: RoomArtwork) {
         self.metrics = metrics
         self.artwork = artwork
-        self.frog = FrogPainter(sprite: artwork.seatedFrog, dumbbell: artwork.dumbbell,
-                                blanket: artwork.blanketForeground)
+        self.frog = FrogPainter(sprite: artwork.seatedFrog, dumbbell: artwork.dumbbell)
         super.init(frame: CGRect(origin: .zero, size: metrics.openSize))
         autoresizingMask = [.width, .height]
         coolerButton.setAccessibilityLabel("饮水机，喝水")
@@ -609,11 +509,6 @@ final class RoomCanvas: FlippedView {
                 artwork.emptyChair.draw(in: layout.roomRect(BedtimeSleep.chairPatchLocal), from: .zero,
                                         operation: .sourceOver, fraction: sleep.active,
                                         respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
-            }
-            if sleep.bedLayerActive {
-                artwork.bedSheetBase.draw(in: layout.fullRoomRect(BedtimeSleep.bedPatchRect), from: .zero,
-                                          operation: .sourceOver, fraction: 1,
-                                          respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
             }
             frog.draw(sleep, in: layout)
         } else if let fly = dumbbellFly {

@@ -2,10 +2,10 @@ import Foundation
 
 // Unified full-room top-down coordinates (left: 0..<786, walkway: 786..<786+gapUnits, right: 786+gapUnits..<1516+gapUnits).
 // Strict rigid-limb kinematics: both legs and arms keep exact original sprite lengths with zero stretching or squashing.
-// Three composable stages:
-//   - .goToBed:        hop off chair -> sleepy walk -> peel blanket -> sit & yawn -> lie onto pillow -> pull blanket up
-//   - .sleepLoop:      infinite rhythmic breathing + floating zzz particles (can wait indefinitely for external wake trigger)
-//   - .wakeUpToChair:  stop zzz -> groggy eye-rub -> push blanket open -> sit up & stretch -> hop off -> smooth blanket flat -> brisk walk -> hop onto chair
+// Simplified, fluid 3-stage supine (face-up, belly-up) bedtime animation directly on top of the original bed:
+//   - .goToBed:        hop off chair -> sleepy walk -> sit on bed edge (brief yawn) -> smoothly recline face-up onto pillow
+//   - .sleepLoop:      infinite supine sleep facing ceiling; round belly visibly rises/falls with breathing + floating zzz
+//   - .wakeUpToChair:  stop zzz -> groggy eye-rub -> sit upright -> wake-up stretch -> hop off -> brisk walk -> hop onto chair
 struct BedtimeSleep {
     enum Stage: Equatable {
         case goToBed
@@ -13,43 +13,41 @@ struct BedtimeSleep {
         case wakeUpToChair
     }
 
-    // MARK: - Tunable Part A Timing Constants (goToBed, ~9.2s at 60fps)
-    static let hopDownDuration: TimeInterval = 0.76
-    static let turnLeftDuration: TimeInterval = 0.40
-    static let sleepyWalkStepDuration: TimeInterval = 0.185
-    static let faceBedDuration: TimeInterval = 0.28
-    static let peelBlanketDuration: TimeInterval = 1.15
-    static let hopOntoBedDuration: TimeInterval = 0.92
-    static let lieDownDuration: TimeInterval = 1.25
-    static let pullBlanketUpDuration: TimeInterval = 1.00
+    // MARK: - Tunable Part A Timing Constants (goToBed, ~7.1s at 60fps)
+    static let hopDownDuration: TimeInterval = 0.68
+    static let turnLeftDuration: TimeInterval = 0.36
+    static let sleepyWalkStepDuration: TimeInterval = 0.175
+    static let hopOntoBedDuration: TimeInterval = 0.90
+    static let sitPauseDuration: TimeInterval = 0.52
+    static let lieBackDuration: TimeInterval = 1.40
 
-    // MARK: - Tunable Part B Sleep Loop & Zzz Constants (infinite in app; ~3.8s in fullDemo)
-    static let demoSleepHoldDuration: TimeInterval = 3.80
+    // MARK: - Tunable Part B Sleep Loop & Zzz Constants (infinite in app; ~4.2s in fullDemo)
+    static let demoSleepHoldDuration: TimeInterval = 4.20
     static let breathPeriod: TimeInterval = 3.00
-    static let breathLiftPx: CGFloat = 4.2
+    static let bellyBaseBulgePx: CGFloat = 8.0
+    static let bellyBreathBulgePx: CGFloat = 8.5
     static let zzzLifetime: TimeInterval = 2.60
     static let zzzSpawnSpacing: TimeInterval = 0.85
     static let zzzRisePx: CGFloat = 68.0
-    static let zzzDriftXPx: CGFloat = 22.0
-    static let zzzSwayAmplitudePx: CGFloat = 8.0
+    static let zzzDriftXPx: CGFloat = 20.0
+    static let zzzSwayAmplitudePx: CGFloat = 7.5
     static let zzzMaxTiltRad: CGFloat = 0.16
     static let zzzSizes: [CGFloat] = [18, 24, 31]
 
-    // MARK: - Tunable Part C Timing Constants (wakeUpToChair, ~9.5s at 60fps)
-    static let wakeGroggyDuration: TimeInterval = 1.48
-    static let pushBlanketOpenDuration: TimeInterval = 0.88
-    static let sitUpDuration: TimeInterval = 1.15
-    static let stretchDuration: TimeInterval = 0.72
-    static let hopOffBedDuration: TimeInterval = 0.68
-    static let smoothBlanketDuration: TimeInterval = 0.92
-    static let turnRightDuration: TimeInterval = 0.34
+    // MARK: - Tunable Part C Timing Constants (wakeUpToChair, ~7.3s at 60fps)
+    static let wakeGroggyDuration: TimeInterval = 1.32
+    static let sitUpDuration: TimeInterval = 1.08
+    static let stretchDuration: TimeInterval = 0.68
+    static let hopOffBedDuration: TimeInterval = 0.66
+    static let turnRightDuration: TimeInterval = 0.24
     static let briskWalkStepDuration: TimeInterval = 0.145
-    static let hopUpChairDuration: TimeInterval = 0.68
+    static let hopUpChairDuration: TimeInterval = 0.64
 
-    // MARK: - Tunable Posture & Blanket Geometry Constants
-    static let lyingBodyAngle: CGFloat = -81 * .pi / 180
+    // MARK: - Tunable Supine Posture Constants
+    // Rotating side-profile right (turn = 0, facing = +1) by -86° rests the back flat on the bed,
+    // puts the head on the left pillow facing straight UP at the ceiling, and bulges the round belly UPWARD!
+    static let lyingBodyAngle: CGFloat = -86 * .pi / 180
     static let stretchAbductionAngle: CGFloat = 132 * .pi / 180
-    static let quiltMoundMaxHeightPx: CGFloat = 58.0
 
     // MARK: - Room & Character Anchors (locked to original sprite proportions)
     static let leftWidth: CGFloat = 786
@@ -64,13 +62,10 @@ struct BedtimeSleep {
     static let legLength = WaterBreak.legLength
     static let floorY = WaterBreak.floorY
 
-    // Bed & blanket extraction anchors (full-room left-panel coordinates)
-    static let bedPatchRect = CGRect(x: 188, y: 142, width: 294, height: 76)
-    static let bedStandX: CGFloat = 286
-    static let bedSitHip = CGPoint(x: 262, y: 162)
-    static let bedLieHip = CGPoint(x: 268, y: 158)
-    static let blanketClosedX: CGFloat = 190
-    static let blanketOpenX: CGFloat = 368
+    // Bed positioning directly atop the original static bed artwork
+    static let bedStandX: CGFloat = 308
+    static let bedSitHip = CGPoint(x: 282, y: 162)
+    static let bedLieHip = CGPoint(x: 278, y: 122)
 
     let stage: Stage
     let time: TimeInterval
@@ -119,7 +114,7 @@ struct BedtimeSleep {
     var fullRoomWidth: CGFloat { Self.leftWidth + gapUnits + Self.rightWidth }
     var chairLandX: CGFloat { rightOriginX + 384 }
     var walkDist: CGFloat { max(80, chairLandX - Self.bedStandX) }
-    var fullStrides: Int { max(12, Int((walkDist / 56).rounded())) }
+    var fullStrides: Int { max(11, Int((walkDist / 56).rounded())) }
     var strideLen: CGFloat { walkDist / CGFloat(fullStrides) }
     var totalSteps: CGFloat { CGFloat(fullStrides + 1) }
 
@@ -130,20 +125,16 @@ struct BedtimeSleep {
     var tA_HopDownEnd: TimeInterval { Self.hopDownDuration }
     var tA_TurnLeftEnd: TimeInterval { tA_HopDownEnd + Self.turnLeftDuration }
     var tA_WalkEnd: TimeInterval { tA_TurnLeftEnd + sleepyWalkDuration }
-    var tA_FaceBedEnd: TimeInterval { tA_WalkEnd + Self.faceBedDuration }
-    var tA_PeelEnd: TimeInterval { tA_FaceBedEnd + Self.peelBlanketDuration }
-    var tA_HopBedEnd: TimeInterval { tA_PeelEnd + Self.hopOntoBedDuration }
-    var tA_LieEnd: TimeInterval { tA_HopBedEnd + Self.lieDownDuration }
-    var goToBedDuration: TimeInterval { tA_LieEnd + Self.pullBlanketUpDuration }
+    var tA_HopBedEnd: TimeInterval { tA_WalkEnd + Self.hopOntoBedDuration }
+    var tA_SitPauseEnd: TimeInterval { tA_HopBedEnd + Self.sitPauseDuration }
+    var goToBedDuration: TimeInterval { tA_SitPauseEnd + Self.lieBackDuration }
 
     // MARK: - Part C Milestones (wakeUpToChair)
     var tC_WakeEnd: TimeInterval { Self.wakeGroggyDuration }
-    var tC_PushOpenEnd: TimeInterval { tC_WakeEnd + Self.pushBlanketOpenDuration }
-    var tC_SitUpEnd: TimeInterval { tC_PushOpenEnd + Self.sitUpDuration }
+    var tC_SitUpEnd: TimeInterval { tC_WakeEnd + Self.sitUpDuration }
     var tC_StretchEnd: TimeInterval { tC_SitUpEnd + Self.stretchDuration }
     var tC_HopOffEnd: TimeInterval { tC_StretchEnd + Self.hopOffBedDuration }
-    var tC_SmoothEnd: TimeInterval { tC_HopOffEnd + Self.smoothBlanketDuration }
-    var tC_TurnRightEnd: TimeInterval { tC_SmoothEnd + Self.turnRightDuration }
+    var tC_TurnRightEnd: TimeInterval { tC_HopOffEnd + Self.turnRightDuration }
     var tC_WalkBackEnd: TimeInterval { tC_TurnRightEnd + briskWalkDuration }
     var wakeUpDuration: TimeInterval { tC_WalkBackEnd + Self.hopUpChairDuration }
 
@@ -162,7 +153,7 @@ struct BedtimeSleep {
         return x * x * (3 - 2 * x)
     }
 
-    // MARK: - Layer & Posture State
+    // MARK: - Posture & Breathing State
 
     var active: CGFloat {
         switch stage {
@@ -182,142 +173,84 @@ struct BedtimeSleep {
 
     var onBed: CGFloat {
         switch stage {
-        case .goToBed: return smooth(time, tA_PeelEnd + 0.10, tA_HopBedEnd - 0.25)
+        case .goToBed: return smooth(time, tA_WalkEnd + 0.10, tA_HopBedEnd - 0.22)
         case .sleepLoop: return 1
         case .wakeUpToChair: return 1 - smooth(time, tC_StretchEnd + 0.08, tC_HopOffEnd - 0.12)
         }
     }
 
-    // Smooth gravity-assisted lie-down with soft pillow deceleration, and steady push-up sit-up
+    // Gravity-assisted smooth recline onto the pillow, and steady sit-up when waking
     var lyingFactor: CGFloat {
         switch stage {
         case .goToBed:
-            if time < tA_HopBedEnd { return 0 }
-            let p = CGFloat(min(1, max(0, (time - tA_HopBedEnd) / (Self.lieDownDuration - 0.30))))
-            return p < 0.55
-                ? 0.55 * pow(p / 0.55, 1.55)
-                : 0.55 + 0.45 * (1 - pow(1 - (p - 0.55) / 0.45, 2.6))
+            if time < tA_SitPauseEnd { return 0 }
+            let p = CGFloat(min(1, max(0, (time - tA_SitPauseEnd) / (Self.lieBackDuration - 0.26))))
+            return p < 0.52
+                ? 0.52 * pow(p / 0.52, 1.50)
+                : 0.52 + 0.48 * (1 - pow(1 - (p - 0.52) / 0.48, 2.5))
         case .sleepLoop:
             return 1
         case .wakeUpToChair:
-            if time < tC_PushOpenEnd { return 1 }
-            let p = CGFloat(min(1, max(0, (time - tC_PushOpenEnd) / Self.sitUpDuration)))
+            if time < tC_WakeEnd { return 1 }
+            let p = CGFloat(min(1, max(0, (time - tC_WakeEnd) / Self.sitUpDuration)))
             return 1 - (p * p * (3 - 2 * p))
         }
-    }
-
-    // Blanket fold progress: 0 = flat matching original artwork, 1 = peeled open toward foot of bed
-    var blanketOpenProgress: CGFloat {
-        switch stage {
-        case .goToBed:
-            let open = smooth(time, tA_FaceBedEnd + 0.14, tA_PeelEnd - 0.08)
-            let close = smooth(time, tA_LieEnd + 0.14, goToBedDuration - 0.10)
-            return max(0, min(1, open - close))
-        case .sleepLoop:
-            return 0
-        case .wakeUpToChair:
-            let open = smooth(time, tC_WakeEnd + 0.10, tC_PushOpenEnd - 0.06)
-            let close = smooth(time, tC_HopOffEnd + 0.12, tC_SmoothEnd - 0.08)
-            return max(0, min(1, open - close))
-        }
-    }
-
-    // Subtle upward arc lift while hand is actively pulling or smoothing the blanket corner
-    var blanketPullLift: CGFloat {
-        switch stage {
-        case .goToBed:
-            if time >= tA_FaceBedEnd + 0.14 && time <= tA_PeelEnd - 0.08 {
-                let p = CGFloat((time - (tA_FaceBedEnd + 0.14)) / max(0.01, (tA_PeelEnd - 0.08) - (tA_FaceBedEnd + 0.14)))
-                return sin(p * .pi)
-            }
-            if time >= tA_LieEnd + 0.14 && time <= goToBedDuration - 0.10 {
-                let p = CGFloat((time - (tA_LieEnd + 0.14)) / max(0.01, (goToBedDuration - 0.10) - (tA_LieEnd + 0.14)))
-                return sin(p * .pi) * 0.80
-            }
-            return 0
-        case .sleepLoop:
-            return 0
-        case .wakeUpToChair:
-            if time >= tC_WakeEnd + 0.10 && time <= tC_PushOpenEnd - 0.06 {
-                let p = CGFloat((time - (tC_WakeEnd + 0.10)) / max(0.01, (tC_PushOpenEnd - 0.06) - (tC_WakeEnd + 0.10)))
-                return sin(p * .pi) * 0.80
-            }
-            if time >= tC_HopOffEnd + 0.12 && time <= tC_SmoothEnd - 0.08 {
-                let p = CGFloat((time - (tC_HopOffEnd + 0.12)) / max(0.01, (tC_SmoothEnd - 0.08) - (tC_HopOffEnd + 0.12)))
-                return sin(p * .pi)
-            }
-            return 0
-        }
-    }
-
-    // Cozy quilt puffiness dome over the sleeping frog (0 when empty or open so flat bed matches original 1:1)
-    var blanketMound: CGFloat {
-        let cover = max(0, 1 - blanketOpenProgress)
-        return lyingFactor * pow(cover, 1.8)
-    }
-
-    // Z-order switch: frog walks/peels/smooths in foreground; sits/lies/sleeps tucked behind foreground blanket layer
-    var frogBehindBlanket: Bool {
-        switch stage {
-        case .goToBed: return time >= tA_PeelEnd + 0.35
-        case .sleepLoop: return true
-        case .wakeUpToChair: return time < tC_StretchEnd + 0.32
-        }
-    }
-
-    // True whenever the bed base sheet patch + dynamic blanket need to replace the static original bed area
-    var bedLayerActive: Bool {
-        blanketOpenProgress > 0.002 || frogBehindBlanket || sleepBreath > 0.002 || blanketMound > 0.002
     }
 
     var grounded: CGFloat {
         switch stage {
         case .goToBed:
-            return smooth(time, 0.22, tA_HopDownEnd) - smooth(time, tA_PeelEnd + 0.05, tA_PeelEnd + 0.45)
+            return smooth(time, 0.22, tA_HopDownEnd) - smooth(time, tA_WalkEnd + 0.05, tA_WalkEnd + 0.42)
         case .sleepLoop:
             return 0
         case .wakeUpToChair:
-            return smooth(time, tC_StretchEnd + 0.25, tC_HopOffEnd) - smooth(time, tC_WalkBackEnd + 0.02, wakeUpDuration - 0.08)
+            return smooth(time, tC_StretchEnd + 0.22, tC_HopOffEnd) - smooth(time, tC_WalkBackEnd + 0.02, wakeUpDuration - 0.08)
         }
     }
 
     var sleepBreath: CGFloat {
         switch stage {
         case .goToBed:
-            return 0
+            return smooth(time, goToBedDuration - 0.36, goToBedDuration) * 0.12
         case .sleepLoop:
-            let fadeIn = min(CGFloat(1), CGFloat(time / 0.55))
+            let fadeIn = min(CGFloat(1), CGFloat(time / 0.60))
             return fadeIn * (0.5 - 0.5 * cos(CGFloat(sleepClock / Self.breathPeriod) * .pi * 2))
         case .wakeUpToChair:
-            let damp = 1 - smooth(time, 0, 0.65)
+            let damp = 1 - smooth(time, 0, 0.70)
             guard damp > 0.001 else { return 0 }
             return damp * (0.5 - 0.5 * cos(CGFloat(sleepClock / Self.breathPeriod) * .pi * 2))
         }
     }
 
+    // Round belly bulge seen clearly from the side while sleeping face-up (soft base fullness + rhythmic inhale swell)
+    var bellyBulgePx: CGFloat {
+        lyingFactor * (Self.bellyBaseBulgePx + Self.bellyBreathBulgePx * sleepBreath)
+    }
+
     var bodyAngle: CGFloat {
         let base = Self.lyingBodyAngle * lyingFactor
-        switch stage {
-        case .goToBed:
-            let nuzzle: CGFloat = (time >= tA_LieEnd - 0.34 && time < tA_LieEnd)
-                ? sin(CGFloat((time - (tA_LieEnd - 0.34)) / 0.34) * .pi * 2)
-                    * sin(CGFloat((time - (tA_LieEnd - 0.34)) / 0.34) * .pi) * 0.055
-                : 0
-            return base + nuzzle
-        case .sleepLoop:
-            return base + 0.015 * sleepBreath
-        case .wakeUpToChair:
-            return base + 0.015 * sleepBreath * lyingFactor
+        if stage == .goToBed {
+            let settleStart = goToBedDuration - 0.34
+            if time >= settleStart && time < goToBedDuration {
+                let u = CGFloat((time - settleStart) / 0.34)
+                return base + sin(u * .pi * 2) * sin(u * .pi) * 0.035
+            }
         }
+        return base
     }
 
     var mattressBounce: CGFloat {
         switch stage {
         case .goToBed:
-            let landT = tA_HopBedEnd - 0.32
+            let landT = tA_HopBedEnd - 0.28
             if time >= landT && time < landT + 0.34 {
                 let p = CGFloat((time - landT) / 0.34)
                 return 6.0 * sin(p * .pi * 1.5) * exp(-p * 3.0)
+            }
+            let lieLandT = goToBedDuration - 0.34
+            if time >= lieLandT && time < goToBedDuration {
+                let p = CGFloat((time - lieLandT) / 0.34)
+                return 3.5 * sin(p * .pi) * exp(-p * 2.2)
             }
             return 0
         case .sleepLoop:
@@ -332,20 +265,20 @@ struct BedtimeSleep {
         }
     }
 
-    // Turntable yaw: 0 = right, pi/2 = front, pi = left
+    // Turntable yaw: 0 = side-profile right (face-up & belly-up when rotated -86°), pi/2 = facing user, pi = left
     var turn: CGFloat {
         switch stage {
         case .goToBed:
             let toLeft = CGFloat.pi * smooth(time, tA_HopDownEnd, tA_TurnLeftEnd)
-            let faceThreeQuarter = -0.22 * CGFloat.pi * smooth(time, tA_WalkEnd, tA_FaceBedEnd)
-            let sweepToFront = -0.28 * CGFloat.pi * smooth(time, tA_FaceBedEnd, tA_PeelEnd)
-            return toLeft + faceThreeQuarter + sweepToFront
+            let sitFront = -0.50 * CGFloat.pi * smooth(time, tA_WalkEnd, tA_HopBedEnd - 0.12)
+            let turnSupine = -0.50 * CGFloat.pi * smooth(time, tA_SitPauseEnd, tA_SitPauseEnd + Self.lieBackDuration * 0.65)
+            return toLeft + sitFront + turnSupine
         case .sleepLoop:
-            return CGFloat.pi / 2
+            return 0
         case .wakeUpToChair:
-            let smoothSweep = 0.26 * CGFloat.pi * smooth(time, tC_HopOffEnd, tC_SmoothEnd - 0.12)
-            let toRight = -0.76 * CGFloat.pi * smooth(time, tC_SmoothEnd, tC_TurnRightEnd)
-            return CGFloat.pi / 2 + smoothSweep + toRight
+            let toFront = 0.50 * CGFloat.pi * smooth(time, tC_WakeEnd + 0.12, tC_SitUpEnd - 0.08)
+            let toRight = -0.50 * CGFloat.pi * smooth(time, tC_StretchEnd + 0.05, tC_TurnRightEnd)
+            return toFront + toRight
         }
     }
 
@@ -400,7 +333,7 @@ struct BedtimeSleep {
             let slide = smooth(time, 0.14, tA_HopDownEnd - 0.04)
             let land = smooth(time, 0.20, tA_HopDownEnd)
             let chairArc = 4 * land * (1 - land)
-            let bedHop = smooth(time, tA_PeelEnd + 0.08, tA_HopBedEnd - 0.28)
+            let bedHop = smooth(time, tA_WalkEnd + 0.06, tA_HopBedEnd - 0.24)
             let bedArc = 4 * bedHop * (1 - bedHop)
 
             let floorX = rightOriginX + 342 + 42 * slide - walkDistance
@@ -410,7 +343,7 @@ struct BedtimeSleep {
             return CGPoint(x: x, y: y)
 
         case .sleepLoop:
-            return CGPoint(x: Self.bedLieHip.x, y: Self.bedLieHip.y - 1.5 * sleepBreath)
+            return Self.bedLieHip
 
         case .wakeUpToChair:
             let offHop = smooth(time, tC_StretchEnd + 0.08, tC_HopOffEnd - 0.06)
@@ -427,8 +360,7 @@ struct BedtimeSleep {
             } else {
                 x = rightOriginX + 342 + 42 * chairSlide
             }
-            let bedY = bedTarget.y - 1.5 * sleepBreath * lyingFactor
-            let bedToFloorY = bedY + (floorHipY - bedY) * offHop - 28 * offArc
+            let bedToFloorY = bedTarget.y + (floorHipY - bedTarget.y) * offHop - 26 * offArc + mattressBounce
             let y = bedToFloorY + (177 - bedToFloorY) * jump - 26 * jumpArc
             return CGPoint(x: x, y: y)
         }
@@ -438,22 +370,9 @@ struct BedtimeSleep {
         let hopLean: CGFloat = stage == .goToBed
             ? 7 * (smooth(time, 0.14, 0.34) - smooth(time, 0.34, tA_HopDownEnd - 0.06))
             : 0
-        let blanketLean: CGFloat
-        switch stage {
-        case .goToBed:
-            blanketLean = smooth(time, tA_FaceBedEnd, tA_FaceBedEnd + 0.22)
-                - smooth(time, tA_PeelEnd - 0.18, tA_PeelEnd)
-        case .sleepLoop:
-            blanketLean = 0
-        case .wakeUpToChair:
-            blanketLean = smooth(time, tC_HopOffEnd, tC_HopOffEnd + 0.18)
-                - smooth(time, tC_SmoothEnd - 0.18, tC_SmoothEnd)
-        }
-        let nuzzleX: CGFloat = (stage == .goToBed && time >= tA_LieEnd - 0.34 && time < tA_LieEnd)
-            ? 3.0 * sin(CGFloat((time - (tA_LieEnd - 0.34)) / 0.34) * .pi * 2) : 0
         return CGPoint(
-            x: hip.x + facing * (-13 * seatedOnChair + hopLean + 6 * blanketLean) + nuzzleX,
-            y: hip.y - 98 + 5 * blanketLean
+            x: hip.x + facing * (-13 * seatedOnChair + hopLean),
+            y: hip.y - 98
         )
     }
 
@@ -464,40 +383,40 @@ struct BedtimeSleep {
     // MARK: - Facial Expression & Floating Zzz Particles
 
     struct FaceState {
-        let eyesClosed: CGFloat // 0 = wide alert, 0.42 = sleepy droop, 0.52 = groggy wake, 1.0 = peaceful closed arcs
-        let yawn: CGFloat       // 0...1 small sleepy yawn on bed
-        let blush: CGFloat      // 0...1 soft rosy sleep blush
+        let eyesClosed: CGFloat // 0 = alert, 0.42 = sleepy droop, 0.52 = groggy wake, 1.0 = peaceful closed arc
+        let yawn: CGFloat       // 0...1 small sleepy yawn on bed edge
+        let blush: CGFloat      // 0...1 soft rosy cheek blush
         let smile: CGFloat      // 0...1 refreshed wake-up smile
     }
 
     var faceState: FaceState {
         switch stage {
         case .goToBed:
-            let drowsy = 0.42 * smooth(time, 0.40, 1.50)
-            let closing = smooth(time, tA_LieEnd - 0.40, tA_LieEnd + 0.22)
-            let yStart = tA_HopBedEnd - 0.35
-            let yEnd = tA_HopBedEnd + 0.35
+            let drowsy = 0.42 * smooth(time, 0.40, 1.40)
+            let closing = smooth(time, tA_SitPauseEnd + 0.45, goToBedDuration - 0.18)
+            let yStart = tA_HopBedEnd - 0.20
+            let yEnd = tA_SitPauseEnd + 0.06
             let yawn: CGFloat = (time >= yStart && time <= yEnd)
-                ? sin(CGFloat((time - yStart) / (yEnd - yStart)) * .pi) : 0
-            let blush = 0.42 * smooth(time, tA_LieEnd - 0.20, goToBedDuration)
+                ? sin(CGFloat((time - yStart) / max(0.01, yEnd - yStart)) * CGFloat.pi) : 0
+            let blush = 0.44 * smooth(time, tA_SitPauseEnd + 0.55, goToBedDuration)
             return FaceState(eyesClosed: max(drowsy, closing), yawn: yawn, blush: blush, smile: 0)
 
         case .sleepLoop:
-            return FaceState(eyesClosed: 1.0, yawn: 0, blush: 0.44, smile: 0)
+            return FaceState(eyesClosed: 1.0, yawn: 0, blush: 0.46, smile: 0)
 
         case .wakeUpToChair:
-            let openToGroggy = smooth(time, 0.06, 0.42)
-            let clearUp = smooth(time, 1.02, 1.48)
+            let openToGroggy = smooth(time, 0.06, 0.40)
+            let clearUp = smooth(time, 0.92, 1.32)
             let baseClosed = (1 - 0.48 * openToGroggy) * (1 - clearUp)
             var blink: CGFloat = 0
-            for (bs, be) in [(0.48, 0.64), (0.86, 1.00)] {
+            for (bs, be) in [(0.44, 0.58), (0.78, 0.90)] {
                 if time >= bs && time <= be {
                     blink = max(blink, sin(CGFloat((time - bs) / (be - bs)) * .pi))
                 }
             }
             let stretchSmile = smooth(time, tC_SitUpEnd, tC_SitUpEnd + 0.20)
                 - 0.50 * smooth(time, tC_StretchEnd, tC_HopOffEnd)
-            let blush = 0.44 * (1 - smooth(time, 0.45, 1.65))
+            let blush = 0.46 * (1 - smooth(time, 0.40, 1.50))
             return FaceState(
                 eyesClosed: min(1, max(baseClosed, blink * 0.90)),
                 yawn: 0,
@@ -519,7 +438,7 @@ struct BedtimeSleep {
         guard stage != .goToBed else { return [] }
         let life = Self.zzzLifetime
         let spacing = Self.zzzSpawnSpacing
-        let origin = CGPoint(x: worldHead.x + 6, y: worldHead.y - 42)
+        let origin = CGPoint(x: worldHead.x - 4, y: worldHead.y - 46)
         let maxIdx = Int(floor(sleepClock / spacing))
         var out: [ZzzGlyph] = []
         for i in max(0, maxIdx - 3)...max(0, maxIdx) {
@@ -552,7 +471,6 @@ struct BedtimeSleep {
         let root: CGPoint
         let angle: CGFloat
         let reflected: Bool
-        let inFrontOfBlanket: Bool
     }
 
     func leg(side: CGFloat) -> Limb {
@@ -567,51 +485,31 @@ struct BedtimeSleep {
         let footLift = swing ? 16 * pow(sin(phase * .pi), 2) : 0
 
         let sideView = abs(facing)
-        let spread = 21 * (1 - 0.52 * lyingFactor)
-        let standRootX = hip.x + side * (3 * sideView + spread * front)
-        let localRootX = standRootX * (1 - seatedOnChair) + (hip.x + (side < 0 ? 14 : 21)) * seatedOnChair
-        let localRootY = hip.y - footLift - (side > 0 ? 9 * seatedOnChair : 0)
+        let standRootX = hip.x + side * (3 * sideView + 21 * front)
+        let supineHipBackShift = -24 * lyingFactor
+        let localRootX = standRootX * (1 - seatedOnChair) + (hip.x + (side < 0 ? 14 : 21)) * seatedOnChair + supineHipBackShift
+        let localRootY = hip.y - footLift - (side > 0 ? 9 * seatedOnChair : 0) + (side > 0 ? 5 * lyingFactor : 0)
 
         let seatAngle: CGFloat = side < 0 ? atan2(15.0, 61.0) : 0.15
         let clampedDx = max(-Self.legLength * 0.88, min(Self.legLength * 0.88, dx))
         let walkAngle = acos(clampedDx / Self.legLength)
-        let bedLegAngle: CGFloat = CGFloat.pi / 2 - 0.12 * side * (1 - lyingFactor)
+        let bedSitAngle: CGFloat = CGFloat.pi / 2 - 0.10 * side
+        let bedLieAngle: CGFloat = CGFloat.pi / 2 + (side > 0 ? 0.22 : 0.14)
+        let bedLegAngle = bedSitAngle + (bedLieAngle - bedSitAngle) * lyingFactor
         let uprightAngle = (walkAngle + (bedLegAngle - walkAngle) * onBed) * (1 - seatedOnChair) + seatAngle * seatedOnChair
 
         let rotatedRoot = CGPoint(x: localRootX, y: localRootY).rotated(around: hip, by: bodyAngle)
-        return Limb(root: rotatedRoot, angle: uprightAngle + bodyAngle, reflected: side > 0, inFrontOfBlanket: false)
-    }
-
-    private var standingBlanketSweepWeight: CGFloat {
-        switch stage {
-        case .goToBed:
-            return max(0, min(1, smooth(time, tA_FaceBedEnd, tA_FaceBedEnd + 0.14) - smooth(time, tA_PeelEnd - 0.10, tA_PeelEnd + 0.04)))
-        case .sleepLoop:
-            return 0
-        case .wakeUpToChair:
-            return max(0, min(1, smooth(time, tC_HopOffEnd, tC_HopOffEnd + 0.14) - smooth(time, tC_SmoothEnd - 0.10, tC_SmoothEnd + 0.04)))
-        }
-    }
-
-    private var lyingBlanketPullWeight: CGFloat {
-        switch stage {
-        case .goToBed:
-            return max(0, min(1, smooth(time, tA_LieEnd, tA_LieEnd + 0.16) - smooth(time, goToBedDuration - 0.12, goToBedDuration)))
-        case .sleepLoop:
-            return 0
-        case .wakeUpToChair:
-            return max(0, min(1, smooth(time, tC_WakeEnd, tC_WakeEnd + 0.12) - smooth(time, tC_PushOpenEnd - 0.08, tC_PushOpenEnd + 0.04)))
-        }
+        return Limb(root: rotatedRoot, angle: uprightAngle + bodyAngle, reflected: side > 0)
     }
 
     private var eyeRubWeight: CGFloat {
         guard stage == .wakeUpToChair else { return 0 }
-        return smooth(time, 0.34, 0.52) - smooth(time, 0.96, 1.16)
+        return smooth(time, 0.28, 0.46) - smooth(time, 0.84, 1.06)
     }
 
     private var stretchWeight: CGFloat {
         guard stage == .wakeUpToChair else { return 0 }
-        return smooth(time, tC_SitUpEnd + 0.04, tC_SitUpEnd + 0.24) - smooth(time, tC_StretchEnd - 0.22, tC_StretchEnd)
+        return smooth(time, tC_SitUpEnd + 0.04, tC_SitUpEnd + 0.22) - smooth(time, tC_StretchEnd - 0.20, tC_StretchEnd)
     }
 
     func arm(side: CGFloat) -> Limb {
@@ -624,81 +522,43 @@ struct BedtimeSleep {
 
         if onBed > 0 {
             let bedSitAngle = CGFloat.pi / 2 - side * 0.18
-            let bedLieAngle = CGFloat.pi / 2 + side * 0.08
+            // Near arm (side < 0 when facing right) rests cozily on the rising & falling round belly!
+            let bedLieAngle: CGFloat = side < 0
+                ? (0.94 - 0.14 * sleepBreath)
+                : (CGFloat.pi / 2 + 0.16)
             let bedAngle = bedSitAngle + (bedLieAngle - bedSitAngle) * lyingFactor
             localAngle = localAngle + onBed * (bedAngle - localAngle)
         }
+
         if stretchWeight > 0 {
             let stretchTarget = CGFloat.pi / 2 - side * Self.stretchAbductionAngle
             localAngle = localAngle + stretchWeight * (stretchTarget - localAngle)
         }
 
         let tuck = side > 0 ? 37 * seatedOnChair : 0
-        let shoulderSpread = 45 * (1 - 0.36 * lyingFactor)
-        let localRoot = CGPoint(x: hip.x + side * (24 * sideView + shoulderSpread * front) - tuck, y: hip.y - 60)
-        let rotatedRoot = localRoot.rotated(around: hip, by: bodyAngle)
-        let worldAngle = localAngle + bodyAngle
+        let supineShShiftX: CGFloat = (side < 0 ? 8 : -16) * lyingFactor
+        let localRoot = CGPoint(
+            x: hip.x + side * (24 * sideView + 45 * front) - tuck + supineShShiftX,
+            y: hip.y - 60 + (side < 0 ? 6 * lyingFactor : 0)
+        )
+        var rotatedRoot = localRoot.rotated(around: hip, by: bodyAngle)
+        var worldAngle = localAngle + bodyAngle
 
-        if side > 0 {
-            // Standing in front of bed: smooth lower-front sweep across blanket (face stays 100% clear)
-            let sweepW = standingBlanketSweepWeight
-            if sweepW > 0.001 && onBed < 0.5 {
-                let open = blanketOpenProgress
-                let sweepAngle = (CGFloat.pi - 0.10) * (1 - open) + 0.18 * open
-                let sweepRoot = CGPoint(x: hip.x - 4 + 14 * open, y: hip.y - 60)
-                let finalRoot = rotatedRoot.toward(sweepRoot, sweepW)
-                let finalAngle = worldAngle + sweepW * (sweepAngle - worldAngle)
-                return Limb(root: finalRoot, angle: finalAngle, reflected: open < 0.5, inFrontOfBlanket: true)
-            }
-
-            // Lying in bed: pulling blanket up, cozy cuff paw while asleep, waking eye-rub, pushing blanket open
-            let inBedSleepWindow = (stage == .sleepLoop)
-                || (stage == .goToBed && time >= tA_LieEnd)
-                || (stage == .wakeUpToChair && time < tC_PushOpenEnd)
-            if inBedSleepWindow {
-                let activeW: CGFloat
-                if stage == .goToBed {
-                    activeW = smooth(time, tA_LieEnd, tA_LieEnd + 0.18)
-                } else if stage == .sleepLoop {
-                    activeW = 1
-                } else {
-                    activeW = 1 - smooth(time, tC_PushOpenEnd - 0.12, tC_PushOpenEnd + 0.04)
-                }
-
-                let pullW = lyingBlanketPullWeight
-                let rubW = eyeRubWeight
-
-                let sleepShoulder = CGPoint(x: 248, y: 162 - 1.5 * sleepBreath)
-                let sleepAngle: CGFloat = CGFloat.pi + 0.12
-
-                let open = blanketOpenProgress
-                let pullShoulder = CGPoint(x: 236 + 22 * open, y: 146)
-                let pullAngle: CGFloat = 2.78 * (1 - open) + 0.14 * open
-
-                let rubShoulder = CGPoint(x: 226, y: 154)
-                let rubTarget = CGPoint(
-                    x: worldHead.x - 4 + 4.5 * cos(CGFloat(time) * 14.0),
-                    y: worldHead.y - 6 + 4.5 * sin(CGFloat(time) * 14.0)
-                )
-                let rubAngle = atan2(rubTarget.y - rubShoulder.y, rubTarget.x - rubShoulder.x)
-
-                let baseSh = sleepShoulder.toward(pullShoulder, pullW).toward(rubShoulder, rubW)
-                let baseAng = sleepAngle + pullW * (pullAngle - sleepAngle)
-                let targetAng = baseAng + rubW * (rubAngle - baseAng)
-
-                let finalRoot = rotatedRoot.toward(baseSh, activeW)
-                let finalAngle = worldAngle + activeW * (targetAng - worldAngle)
-                let useReflected = pullW > 0.35 ? (open < 0.5) : true
-                return Limb(
-                    root: finalRoot,
-                    angle: finalAngle,
-                    reflected: useReflected,
-                    inFrontOfBlanket: rubW > 0.15 || pullW > 0.15 || blanketMound > 0.55
-                )
-            }
+        // Near arm lifts from belly to gently rub cheek/eye when groggy waking up
+        if side < 0 && eyeRubWeight > 0.001 {
+            let rubW = eyeRubWeight
+            let rubTarget = CGPoint(
+                x: worldHead.x + 14 + 4.5 * cos(CGFloat(time) * 14.0),
+                y: worldHead.y - 14 + 4.5 * sin(CGFloat(time) * 14.0)
+            )
+            let rubSh = rotatedRoot.toward(CGPoint(x: worldHead.x + 50, y: worldHead.y + 10), 0.35)
+            let rubAngle = atan2(rubTarget.y - rubSh.y, rubTarget.x - rubSh.x)
+            rotatedRoot = rotatedRoot.toward(rubSh, rubW)
+            worldAngle = worldAngle + rubW * (rubAngle - worldAngle)
+            return Limb(root: rotatedRoot, angle: worldAngle, reflected: rubW > 0.45)
         }
 
-        return Limb(root: rotatedRoot, angle: worldAngle, reflected: side > 0, inFrontOfBlanket: false)
+        return Limb(root: rotatedRoot, angle: worldAngle, reflected: side > 0)
     }
 }
 
