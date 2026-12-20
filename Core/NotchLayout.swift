@@ -141,6 +141,10 @@ struct StudyRoomLayout {
         fullRoomRect(CGRect(x: 520, y: 122, width: 254, height: 146)).insetBy(dx: -3, dy: -2)
     }
 
+    var bed: CGRect {
+        fullRoomRect(CGRect(x: 45, y: 92, width: 440, height: 176)).insetBy(dx: -3, dy: -2)
+    }
+
     // Two fixed-width furnishing blocks at a common scale. Only the blank strip reflows.
     init(in bounds: CGRect) {
         let leftUnits: CGFloat = 786

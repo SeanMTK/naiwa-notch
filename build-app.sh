@@ -22,6 +22,7 @@ xcrun swiftc -target "$target" -O -module-cache-path "$build_dir/ModuleCache" \
   "$project_dir/Core/NotchLayout.swift" \
   "$project_dir/Core/WaterBreak.swift" \
   "$project_dir/Core/DumbbellFly.swift" \
+  "$project_dir/Core/BedtimeSleep.swift" \
   "$project_dir/Core/FocusTimer.swift" \
   "$project_dir/Core/TodoStore.swift" \
   "$project_dir/Core/CalendarBridge.swift" \

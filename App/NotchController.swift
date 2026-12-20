@@ -25,6 +25,13 @@ final class NotchController: NSObject {
     private var animation: Timer?
     private var drinkTimer: Timer?
     private var exerciseTimer: Timer?
+    private var sleepTimer: Timer?
+    private var sleepStage: BedtimeSleep.Stage?
+    private var sleepStageStartUptime: TimeInterval = 0
+    private var sleepClockStartUptime: TimeInterval = 0
+    private var sleepWakeStartClock: TimeInterval?
+    private var sleepAutoWakeAfterDemo = true
+    private var sleepGapUnits: CGFloat = 146
     private var celebrationTimer: Timer?
     private var reminderConfirmationTimer: Timer?
     private var pendingReminderKind: ReminderKind?
@@ -106,6 +113,7 @@ final class NotchController: NSObject {
         container.onSelectPage = { [weak self] page in self?.selectPage(page) }
         container.roomView.onDrink = { [weak self] in self?.startDrinking() }
         container.roomView.onExercise = { [weak self] in self?.startExerciseAction() }
+        container.roomView.onBedClick = { [weak self] in self?.handleBedClick() }
         container.roomView.onConfirmReminder = { [weak self] in self?.confirmPendingReminder() }
 
         let requestTextFocus: () -> Void = { [weak self] in self?.enableTextInputFocus() }
@@ -219,6 +227,7 @@ final class NotchController: NSObject {
         pendingReminderKind = nil
         stopDrinking()
         stopExercise()
+        stopBedtimeSleep()
         stopReminderConfirmation()
         stopCelebration()
         focusTimer.stop()
@@ -272,6 +281,7 @@ final class NotchController: NSObject {
         pendingReminderKind = nil
         stopDrinking()
         stopExercise()
+        stopBedtimeSleep()
         stopReminderConfirmation()
         stopCelebration()
         transition(to: .closed)
@@ -399,6 +409,7 @@ final class NotchController: NSObject {
         NSSound(named: "Tink")?.play()
         stopDrinking()
         stopExercise()
+        stopBedtimeSleep()
         stopReminderConfirmation()
         pendingReminderKind = kind
         selectPage(.room)
@@ -473,6 +484,7 @@ final class NotchController: NSObject {
     private func startExerciseAction(forceWhenOpening: Bool = false) {
         guard (phase == .open || forceWhenOpening), container.activePage == .room, exerciseTimer == nil else { return }
         stopDrinking()
+        stopBedtimeSleep()
         cancelDwell()
         let start = ProcessInfo.processInfo.systemUptime
         let gap = container.roomView.currentGapUnits
@@ -506,14 +518,118 @@ final class NotchController: NSObject {
         container.roomView.dumbbellFly = nil
     }
 
+    private func handleBedClick() {
+        if sleepStage == .sleepLoop {
+            wakeFromSleep()
+        } else if sleepTimer == nil {
+            startBedtimeSleep(stayAsleep: false)
+        }
+    }
+
+    func startBedtimeSleep(stayAsleep: Bool = false, forceWhenOpening: Bool = false) {
+        guard (phase == .open || forceWhenOpening), container.activePage == .room, sleepTimer == nil else { return }
+        stopDrinking()
+        stopExercise()
+        stopReminderConfirmation()
+        cancelDwell()
+
+        let now = ProcessInfo.processInfo.systemUptime
+        sleepGapUnits = container.roomView.currentGapUnits
+        sleepStage = .goToBed
+        sleepStageStartUptime = now
+        sleepClockStartUptime = now
+        sleepWakeStartClock = nil
+        sleepAutoWakeAfterDemo = !stayAsleep
+        container.roomView.bedtimeSleep = BedtimeSleep(stage: .goToBed, time: 0, gapUnits: sleepGapUnits)
+
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, let stage = self.sleepStage else { timer.invalidate(); return }
+                let tick = ProcessInfo.processInfo.systemUptime
+                let stageElapsed = tick - self.sleepStageStartUptime
+
+                switch stage {
+                case .goToBed:
+                    let pose = BedtimeSleep(stage: .goToBed, time: stageElapsed, gapUnits: self.sleepGapUnits)
+                    if stageElapsed < pose.goToBedDuration {
+                        self.container.roomView.bedtimeSleep = pose
+                    } else {
+                        self.sleepStage = .sleepLoop
+                        self.sleepStageStartUptime = tick
+                        self.sleepClockStartUptime = tick
+                        self.sleepWakeStartClock = nil
+                        self.container.roomView.bedtimeSleep = BedtimeSleep(
+                            stage: .sleepLoop, time: 0, sleepClock: 0, gapUnits: self.sleepGapUnits
+                        )
+                    }
+
+                case .sleepLoop:
+                    let sleepClock = tick - self.sleepClockStartUptime
+                    if self.sleepAutoWakeAfterDemo && stageElapsed >= BedtimeSleep.demoSleepHoldDuration {
+                        self.wakeFromSleep()
+                    } else {
+                        self.container.roomView.bedtimeSleep = BedtimeSleep(
+                            stage: .sleepLoop, time: stageElapsed, sleepClock: sleepClock, gapUnits: self.sleepGapUnits
+                        )
+                    }
+
+                case .wakeUpToChair:
+                    let sleepClock = tick - self.sleepClockStartUptime
+                    let pose = BedtimeSleep(
+                        stage: .wakeUpToChair,
+                        time: stageElapsed,
+                        sleepClock: sleepClock,
+                        wakeStartSleepClock: self.sleepWakeStartClock,
+                        gapUnits: self.sleepGapUnits
+                    )
+                    if stageElapsed < pose.wakeUpDuration {
+                        self.container.roomView.bedtimeSleep = pose
+                    } else {
+                        self.stopBedtimeSleep()
+                        if !self.hasActiveRoomAction && !self.pointerInside && !self.pinned && !self.isEditingText {
+                            self.scheduleClose()
+                        }
+                    }
+                }
+            }
+        }
+        sleepTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func wakeFromSleep() {
+        guard sleepStage == .sleepLoop else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let sleepClock = max(0, now - sleepClockStartUptime)
+        sleepWakeStartClock = sleepClock
+        sleepStage = .wakeUpToChair
+        sleepStageStartUptime = now
+        container.roomView.bedtimeSleep = BedtimeSleep(
+            stage: .wakeUpToChair,
+            time: 0,
+            sleepClock: sleepClock,
+            wakeStartSleepClock: sleepClock,
+            gapUnits: sleepGapUnits
+        )
+    }
+
+    private func stopBedtimeSleep() {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepStage = nil
+        sleepWakeStartClock = nil
+        container.roomView.bedtimeSleep = nil
+    }
+
     private var hasActiveRoomAction: Bool {
-        drinkTimer != nil || exerciseTimer != nil || celebrationTimer != nil
+        drinkTimer != nil || exerciseTimer != nil || sleepTimer != nil || celebrationTimer != nil
             || reminderConfirmationTimer != nil || pendingReminderKind != nil
     }
 
     private func startDrinking(forceWhenOpening: Bool = false) {
         guard (phase == .open || forceWhenOpening), container.activePage == .room, drinkTimer == nil else { return }
         stopExercise()
+        stopBedtimeSleep()
         cancelDwell()
         let start = ProcessInfo.processInfo.systemUptime
         container.roomView.waterBreak = WaterBreak(at: 0)

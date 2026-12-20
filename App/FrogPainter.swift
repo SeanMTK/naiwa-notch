@@ -14,12 +14,14 @@ final class FrogPainter {
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     private let sprite: CGImage
     private let dumbbell: CGImage
+    private let blanket: CGImage
     private let armMask: CGPath
     private let legMask: CGPath
 
-    init(sprite: CGImage, dumbbell: CGImage) {
+    init(sprite: CGImage, dumbbell: CGImage, blanket: CGImage) {
         self.sprite = sprite
         self.dumbbell = dumbbell
+        self.blanket = blanket
         // Trace the curved arm and the entire leg including the original fingers
         // and toes. The rounded roots overlap the body throughout the rotation.
         let arm = CGMutablePath()
@@ -104,6 +106,400 @@ final class FrogPainter {
         if bubble.alpha > 0.01 {
             drawSpeechBubble(text: DumbbellFly.bubbleText, alpha: bubble.alpha, scale: bubble.scale,
                              pose: pose, in: layout, bounds: bounds, cameraHeight: cameraHeight)
+        }
+    }
+
+    // MARK: - BedtimeSleep Rendering (Bed Layers, Folded Blanket, Expressions & Floating Zzz)
+
+    func draw(_ pose: BedtimeSleep, in layout: StudyRoomLayout) {
+        fullInk.clear(Self.fullSurface)
+        drawBedtimeScene(pose)
+        if let frame = fullInk.makeImage() {
+            let image = NSImage(cgImage: frame, size: Self.fullSurface.size)
+            image.draw(in: layout.fullRoomRect(Self.fullSurface), from: .zero, operation: .sourceOver,
+                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
+        }
+        drawSleepZzz(pose, in: layout)
+    }
+
+    private func drawBedtimeScene(_ pose: BedtimeSleep) {
+        let armL = pose.arm(side: -1)
+        let armR = pose.arm(side: 1)
+        let legL = pose.leg(side: -1)
+        let legR = pose.leg(side: 1)
+        let near: CGFloat = pose.facing >= 0 ? -1 : 1
+        let far = -near
+        let depth = abs(pose.facing)
+        let nearArm = near < 0 ? armL : armR
+        let farArm = far < 0 ? armL : armR
+        let nearLeg = near < 0 ? legL : legR
+        let farLeg = far < 0 ? legL : legR
+
+        if pose.grounded > 0 {
+            oval(in: fullInk, pose.hip.x, BedtimeSleep.floorY, 64, 8, 0x472719, alpha: 0.22 * pose.grounded)
+        }
+
+        if !pose.frogBehindBlanket {
+            // Walking to bed, peeling blanket, hopping off, and smoothing blanket: bed -> frog foreground
+            if pose.bedLayerActive { drawDynamicBlanket(pose) }
+            if pose.active > 0 {
+                fullInk.saveGState()
+                fullInk.setAlpha(pose.active)
+                fullInk.beginTransparencyLayer(auxiliaryInfo: nil)
+                drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: depth)
+                drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: depth)
+                drawSleepTorsoAndFace(pose)
+                if depth < 0.55 {
+                    fullInk.saveGState()
+                    fullInk.setAlpha(1 - depth / 0.55)
+                    drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: 0)
+                    drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: 0)
+                    fullInk.restoreGState()
+                }
+                drawLimb(in: fullInk, root: nearLeg.root, angle: nearLeg.angle, reflected: nearLeg.reflected, arm: false, depth: 0)
+                drawLimb(in: fullInk, root: nearArm.root, angle: nearArm.angle, reflected: nearArm.reflected, arm: true, depth: 0)
+                fullInk.endTransparencyLayer()
+                fullInk.restoreGState()
+            }
+        } else {
+            // Sitting on bed, lying down, sleeping, waking: bed base -> frog body -> blanket foreground -> peeking cuff paw
+            if pose.active > 0 {
+                fullInk.saveGState()
+                fullInk.setAlpha(pose.active)
+                let minY = Self.fullSurface.minY
+                let fullW = Self.fullSurface.width
+                if pose.lyingFactor > 0.5 {
+                    fullInk.clip(to: CGRect(x: 0, y: minY, width: fullW, height: 207 - minY))
+                }
+                if pose.blanketMound > 0.6 {
+                    let safeDomeY = 148 - (BedtimeSleep.quiltMoundMaxHeightPx * pose.blanketMound + BedtimeSleep.breathLiftPx * pose.sleepBreath)
+                    fullInk.clip(to: [
+                        CGRect(x: 0, y: minY, width: 214, height: 207 - minY),
+                        CGRect(x: 214, y: safeDomeY + 8, width: fullW - 214, height: max(0, 207 - (safeDomeY + 8)))
+                    ])
+                }
+                fullInk.beginTransparencyLayer(auxiliaryInfo: nil)
+                drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: depth)
+                drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: depth)
+                drawSleepTorsoAndFace(pose)
+                if depth < 0.55 {
+                    fullInk.saveGState()
+                    fullInk.setAlpha(1 - depth / 0.55)
+                    drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: 0)
+                    if !farArm.inFrontOfBlanket {
+                        drawLimb(in: fullInk, root: farArm.root, angle: farArm.angle, reflected: farArm.reflected, arm: true, depth: 0)
+                    }
+                    fullInk.restoreGState()
+                }
+                drawLimb(in: fullInk, root: nearLeg.root, angle: nearLeg.angle, reflected: nearLeg.reflected, arm: false, depth: 0)
+                if !nearArm.inFrontOfBlanket {
+                    drawLimb(in: fullInk, root: nearArm.root, angle: nearArm.angle, reflected: nearArm.reflected, arm: true, depth: 0)
+                }
+                fullInk.endTransparencyLayer()
+                fullInk.restoreGState()
+            }
+
+            drawDynamicBlanket(pose)
+
+            // Paw resting over blanket cuff or lifting to rub eye on wake-up
+            if pose.active > 0 && (armR.inFrontOfBlanket || armL.inFrontOfBlanket) {
+                fullInk.saveGState()
+                fullInk.setAlpha(pose.active)
+                if pose.blanketMound > 0.45 {
+                    let minY = Self.fullSurface.minY
+                    fullInk.clip(to: CGRect(x: 0, y: minY, width: 218, height: 208 - minY))
+                }
+                if armL.inFrontOfBlanket {
+                    drawLimb(in: fullInk, root: armL.root, angle: armL.angle, reflected: armL.reflected, arm: true, depth: 0)
+                }
+                if armR.inFrontOfBlanket {
+                    drawLimb(in: fullInk, root: armR.root, angle: armR.angle, reflected: armR.reflected, arm: true, depth: 0)
+                }
+                fullInk.restoreGState()
+            }
+        }
+    }
+
+    private func drawDynamicBlanket(_ pose: BedtimeSleep) {
+        let open = pose.blanketOpenProgress
+        let br = BedtimeSleep.bedPatchRect
+        let mound = pose.blanketMound
+        let breathLift = BedtimeSleep.breathLiftPx * pose.sleepBreath
+        let creaseX = BedtimeSleep.blanketClosedX + (BedtimeSleep.blanketOpenX - BedtimeSleep.blanketClosedX) * open
+
+        // 1. Cozy quilt mound arching smoothly over the tucked-in sleeping frog (collapses to 0 when bed empty)
+        if mound > 0.02 {
+            let domeLeft = max(BedtimeSleep.blanketClosedX, creaseX)
+            let domeRight: CGFloat = 406
+            if domeRight - domeLeft > 42 {
+                let domePeakY = 148 - (BedtimeSleep.quiltMoundMaxHeightPx * mound + breathLift)
+                let peakX = min(domeRight - 36, max(domeLeft + 34, 256))
+                let c1x = domeLeft + 2
+                let c2x = max(domeLeft + 12, peakX - 42)
+                let c3x = min(domeRight - 20, peakX + 58)
+                let c4x = domeRight - 42
+
+                let dome = CGMutablePath()
+                dome.move(to: CGPoint(x: domeLeft, y: 175))
+                dome.addCurve(to: CGPoint(x: peakX, y: domePeakY),
+                              control1: CGPoint(x: c1x, y: domePeakY + 8),
+                              control2: CGPoint(x: c2x, y: domePeakY - 2))
+                dome.addCurve(to: CGPoint(x: domeRight, y: 148),
+                              control1: CGPoint(x: c3x, y: domePeakY + 2),
+                              control2: CGPoint(x: c4x, y: 146))
+                dome.addLine(to: CGPoint(x: domeRight, y: 184))
+                dome.addLine(to: CGPoint(x: domeLeft, y: 184))
+                dome.closeSubpath()
+
+                fullInk.saveGState()
+                fullInk.addPath(dome)
+                fullInk.clip()
+                color(in: fullInk, 0x88a5a1)
+                fullInk.fill(CGRect(x: domeLeft - 2, y: domePeakY - 6, width: domeRight - domeLeft + 10, height: 110))
+                color(in: fullInk, 0x789692)
+                fullInk.fill(CGRect(x: domeLeft - 2, y: domePeakY + 34, width: domeRight - domeLeft + 10, height: 70))
+                if domeLeft <= 238 {
+                    let cuffSeam = CGMutablePath()
+                    cuffSeam.move(to: CGPoint(x: 240, y: domePeakY + 2))
+                    cuffSeam.addQuadCurve(to: CGPoint(x: 248, y: 178), control: CGPoint(x: 249, y: domePeakY + 42))
+                    fullInk.setStrokeColor(red: 0x5c / 255.0, green: 0x79 / 255.0, blue: 0x77 / 255.0, alpha: 0.78 * mound)
+                    fullInk.setLineWidth(3.2)
+                    fullInk.addPath(cuffSeam)
+                    fullInk.strokePath()
+                }
+                fullInk.restoreGState()
+
+                let topEdge = CGMutablePath()
+                topEdge.move(to: CGPoint(x: domeLeft, y: 170))
+                topEdge.addCurve(to: CGPoint(x: peakX, y: domePeakY),
+                                 control1: CGPoint(x: c1x, y: domePeakY + 8),
+                                 control2: CGPoint(x: c2x, y: domePeakY - 2))
+                topEdge.addCurve(to: CGPoint(x: domeRight, y: 148),
+                                 control1: CGPoint(x: c3x, y: domePeakY + 2),
+                                 control2: CGPoint(x: c4x, y: 146))
+                fullInk.setStrokeColor(red: 0x4b / 255.0, green: 0x67 / 255.0, blue: 0x67 / 255.0, alpha: mound)
+                fullInk.setLineWidth(3.6)
+                fullInk.addPath(topEdge)
+                fullInk.strokePath()
+            }
+        }
+
+        // 2. Extracted pixel-art blanket skirt clipped from creaseX to foot of bed (exact 1:1 match at open == 0)
+        fullInk.saveGState()
+        fullInk.clip(to: CGRect(x: creaseX, y: br.minY - 6, width: br.maxX - creaseX + 4, height: br.height + 10))
+        fullInk.saveGState()
+        fullInk.translateBy(x: br.minX, y: br.maxY)
+        fullInk.scaleBy(x: 1, y: -1)
+        fullInk.draw(blanket, in: CGRect(origin: .zero, size: br.size))
+        fullInk.restoreGState()
+        if mound > 0.15 {
+            let blendLeft = max(194, creaseX + 2)
+            let blendW = max(0, min(404, br.maxX - 4) - blendLeft)
+            if blendW > 2 {
+                color(in: fullInk, 0x789692, alpha: mound * 0.94)
+                fullInk.fill(CGRect(x: blendLeft, y: 145, width: blendW, height: 34))
+                color(in: fullInk, 0x88a5a1, alpha: mound * 0.55)
+                fullInk.fill(CGRect(x: blendLeft, y: 145, width: max(0, blendW - 6), height: 14))
+                if blendLeft <= 246 {
+                    color(in: fullInk, 0x5c7977, alpha: mound * 0.85)
+                    fullInk.fill(CGRect(x: 246, y: 146, width: 3.2, height: 36))
+                }
+                if creaseX <= 193 {
+                    color(in: fullInk, 0x4b6767, alpha: mound)
+                    fullInk.fill(CGRect(x: 190, y: 158, width: 4, height: 55))
+                }
+            }
+        }
+        fullInk.restoreGState()
+
+        // 3. Curved Bezier folded blanket flap with soft light inner lining whenever open > 0.01
+        guard open > 0.01 else { return }
+        let pull = pose.blanketPullLift
+        let flapW = min(open * 116, 94)
+        let topY: CGFloat = 148 - 22 * pull
+        let frontY: CGFloat = 178 - 10 * pull
+        let botY: CGFloat = 213 - 4 * pull
+        let rightX = min(474, creaseX + flapW)
+
+        fullInk.saveGState()
+        let shadow = CGMutablePath()
+        shadow.move(to: CGPoint(x: creaseX + 4, y: topY + 8))
+        shadow.addQuadCurve(to: CGPoint(x: rightX + 8, y: frontY + 4),
+                            control: CGPoint(x: (creaseX + rightX) / 2, y: topY + 2))
+        shadow.addLine(to: CGPoint(x: rightX + 6, y: botY + 2))
+        shadow.addQuadCurve(to: CGPoint(x: creaseX - 2, y: botY + 2),
+                            control: CGPoint(x: (creaseX + rightX) / 2, y: botY + 4))
+        shadow.closeSubpath()
+        color(in: fullInk, 0x3a5252, alpha: 0.28 * min(1, open * 2.5))
+        fullInk.addPath(shadow)
+        fullInk.fillPath()
+
+        let flap = CGMutablePath()
+        flap.move(to: CGPoint(x: creaseX, y: 150))
+        flap.addCurve(to: CGPoint(x: rightX, y: topY + 4),
+                      control1: CGPoint(x: creaseX + flapW * 0.28, y: topY - 12 * pull),
+                      control2: CGPoint(x: creaseX + flapW * 0.72, y: topY - 6 * pull))
+        flap.addCurve(to: CGPoint(x: rightX - 4, y: botY),
+                      control1: CGPoint(x: rightX + 8, y: frontY),
+                      control2: CGPoint(x: rightX + 4, y: botY - 8))
+        flap.addQuadCurve(to: CGPoint(x: creaseX, y: 213),
+                          control: CGPoint(x: creaseX + flapW * 0.48, y: botY + 3))
+        flap.addCurve(to: CGPoint(x: creaseX, y: 150),
+                      control1: CGPoint(x: creaseX - 10, y: 196),
+                      control2: CGPoint(x: creaseX - 9, y: 164))
+        flap.closeSubpath()
+
+        fullInk.saveGState()
+        fullInk.addPath(flap)
+        fullInk.clip()
+        color(in: fullInk, 0xdbe7e2)
+        fullInk.fill(CGRect(x: creaseX - 14, y: topY - 20, width: flapW + 30, height: 100))
+        color(in: fullInk, 0xc3d5cf)
+        fullInk.fill(CGRect(x: creaseX - 14, y: frontY, width: flapW + 30, height: 50))
+        color(in: fullInk, 0x83a4a0)
+        fullInk.fill(CGRect(x: creaseX - 12, y: topY - 10, width: 14, height: 95))
+        color(in: fullInk, 0x9cb9b5)
+        fullInk.fill(CGRect(x: creaseX - 8, y: topY - 10, width: 6, height: 95))
+        fullInk.restoreGState()
+
+        fullInk.setStrokeColor(red: 0x4b / 255.0, green: 0x67 / 255.0, blue: 0x67 / 255.0, alpha: 1)
+        fullInk.setLineWidth(3.2)
+        fullInk.addPath(flap)
+        fullInk.strokePath()
+        fullInk.restoreGState()
+    }
+
+    private func drawSleepTorsoAndFace(_ pose: BedtimeSleep) {
+        let head = pose.uprightHead
+        let hip = pose.hip
+        let d = pose.facing
+        let f = pose.front
+        let face = pose.faceState
+
+        fullInk.saveGState()
+        fullInk.translateBy(x: hip.x, y: hip.y)
+        fullInk.rotate(by: pose.bodyAngle)
+        fullInk.translateBy(x: -hip.x, y: -hip.y)
+
+        drawTorso(in: fullInk, head: head, hip: hip, d: d, bellyAlpha: 1)
+
+        let side: CGFloat = d < 0 ? -1 : 1
+        let profile = abs(d)
+        if profile > 0.86 {
+            let alpha = min(1, (profile - 0.86) / 0.14)
+            fullInk.saveGState()
+            fullInk.setAlpha(alpha)
+            fullInk.translateBy(x: head.x, y: head.y)
+            fullInk.scaleBy(x: side, y: 1)
+            fullInk.translateBy(x: -329, y: -79)
+            fullInk.clip(to: [CGRect(x: 311, y: 34, width: 68, height: 6),
+                              CGRect(x: 275, y: 40, width: 104, height: 51)])
+            stamp(in: fullInk)
+            fullInk.restoreGState()
+            if face.eyesClosed > 0.15 {
+                let lidH = 14 * face.eyesClosed
+                color(in: fullInk, 0xf9be46, alpha: alpha)
+                fullInk.fill(CGRect(x: head.x + side * 2 - 18, y: head.y - 33, width: 36, height: lidH))
+            }
+        }
+
+        if profile < 1 {
+            fullInk.saveGState()
+            fullInk.setAlpha(min(1, (1 - profile) / 0.14))
+            for near in [true, false] {
+                let size = near ? 1 : min(1, (0.6 - profile) / 0.44)
+                if size < 0.1 { continue }
+                let offset = near ? 17 - 40 * pow(1 - profile, 2) : 23 + 30 * profile
+                let x = head.x + side * offset
+                if face.eyesClosed >= 0.88 {
+                    oval(in: fullInk, x, head.y - 17, 14 * size, 13, 0x819c39, alpha: 0.72)
+                    let lid = CGMutablePath()
+                    lid.move(to: CGPoint(x: x - 11 * size, y: head.y - 16))
+                    lid.addQuadCurve(to: CGPoint(x: x + 11 * size, y: head.y - 16),
+                                     control: CGPoint(x: x, y: head.y - 10))
+                    fullInk.setStrokeColor(red: 0x3b / 255.0, green: 0x26 / 255.0, blue: 0x14 / 255.0, alpha: 1)
+                    fullInk.setLineWidth(3.2)
+                    fullInk.addPath(lid)
+                    fullInk.strokePath()
+                } else {
+                    oval(in: fullInk, x, head.y - 17, 15 * size, 15, 0x819c39)
+                    oval(in: fullInk, x + 2 * d, head.y - 17, 8 * size, 9, 0x302012)
+                    oval(in: fullInk, x + 2 * d, head.y - 20, 2 * size, 2, 0xeac987)
+                    if face.eyesClosed > 0.08 {
+                        let lidDrop = 3 + 22 * face.eyesClosed
+                        fullInk.saveGState()
+                        fullInk.clip(to: CGRect(x: x - 16 * size, y: head.y - 34, width: 32 * size, height: lidDrop))
+                        oval(in: fullInk, x, head.y - 17, 16 * size, 16, 0xf9be46)
+                        fullInk.restoreGState()
+                        line(in: fullInk,
+                             CGPoint(x: x - 12 * size, y: head.y - 34 + lidDrop),
+                             CGPoint(x: x + 12 * size, y: head.y - 34 + lidDrop),
+                             width: 2.6, color: 0x5c3615, alpha: min(1, face.eyesClosed * 2))
+                    }
+                }
+            }
+
+            if face.blush > 0.05 && f > 0.4 {
+                oval(in: fullInk, head.x - 28, head.y + 1, 7.5, 4.5, 0xef7456, alpha: face.blush * 0.75)
+                oval(in: fullInk, head.x + 28, head.y + 1, 7.5, 4.5, 0xef7456, alpha: face.blush * 0.75)
+            }
+
+            let mouth = CGPoint(x: head.x + d * 47, y: head.y - 3 + max(0, f) * 10)
+            oval(in: fullInk, mouth.x - 6 * d, mouth.y, 10, 7, 0xf9be46)
+            if face.yawn > 0.15 {
+                let r = 3.5 + 5.0 * face.yawn
+                oval(in: fullInk, mouth.x - 6 * d, mouth.y + 1, r * 0.85, r, 0x663a13)
+                oval(in: fullInk, mouth.x - 6 * d, mouth.y + 2, r * 0.52, r * 0.65, 0xd86b54)
+            } else if face.eyesClosed >= 0.85 || face.smile > 0.15 {
+                let curveDepth = face.smile > 0.15 ? (5.5 * face.smile) : 3.2
+                let sm = CGMutablePath()
+                sm.move(to: CGPoint(x: mouth.x - 6 * d - 7, y: mouth.y - 0.5))
+                sm.addQuadCurve(to: CGPoint(x: mouth.x - 6 * d + 7, y: mouth.y - 0.5),
+                                control: CGPoint(x: mouth.x - 6 * d, y: mouth.y + curveDepth))
+                fullInk.setStrokeColor(red: 0x66 / 255.0, green: 0x3a / 255.0, blue: 0x13 / 255.0, alpha: 1)
+                fullInk.setLineWidth(3)
+                fullInk.addPath(sm)
+                fullInk.strokePath()
+            } else {
+                line(in: fullInk,
+                     CGPoint(x: mouth.x - 6 * d - 7, y: mouth.y),
+                     CGPoint(x: mouth.x - 6 * d + 7, y: mouth.y),
+                     width: 3, color: 0x663a13)
+            }
+            fullInk.restoreGState()
+        }
+        fullInk.restoreGState()
+    }
+
+    private func drawSleepZzz(_ pose: BedtimeSleep, in layout: StudyRoomLayout) {
+        let glyphs = pose.zzzGlyphs
+        guard !glyphs.isEmpty, let cg = NSGraphicsContext.current?.cgContext else { return }
+        let s = layout.scale
+        for z in glyphs {
+            let screenPt = layout.fullRoomPoint(z.pos)
+            let fontSize = max(7.5, z.size * s)
+            let font = NSFont.systemFont(ofSize: fontSize, weight: .heavy)
+            let ch = (z.uppercase ? "Z" : "z") as NSString
+            let outlineAttrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.hex(0x6B4A2B, alpha: z.alpha * 0.90),
+                .strokeColor: NSColor.hex(0x6B4A2B, alpha: z.alpha * 0.90),
+                .strokeWidth: 7.0
+            ]
+            let fillAttrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.hex(0xFFF5C7, alpha: z.alpha)
+            ]
+            let sz = ch.size(withAttributes: fillAttrs)
+            let pt = CGPoint(x: -sz.width / 2, y: -sz.height / 2)
+
+            cg.saveGState()
+            cg.setShouldAntialias(true)
+            cg.translateBy(x: screenPt.x, y: screenPt.y)
+            cg.rotate(by: z.rotation)
+            ch.draw(at: pt, withAttributes: outlineAttrs)
+            ch.draw(at: pt, withAttributes: fillAttrs)
+            cg.restoreGState()
         }
     }
 
