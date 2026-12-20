@@ -1,0 +1,262 @@
+import AppKit
+import EventKit
+import Foundation
+
+struct CalendarEventItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let startDate: Date
+    let endDate: Date
+    let isAllDay: Bool
+    let calendarTitle: String
+    let calendarColor: NSColor
+    let calendarIdentifier: String
+
+    var relativeDayBadge: (text: String, style: DayStyle) {
+        let cal = Calendar.current
+        if cal.isDateInToday(startDate) { return ("今天", .today) }
+        if cal.isDateInTomorrow(startDate) { return ("明天", .tomorrow) }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM/dd"
+        return (formatter.string(from: startDate), .later)
+    }
+
+    var timeText: String {
+        if isAllDay { return "全天" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        let start = formatter.string(from: startDate)
+        let end = formatter.string(from: endDate)
+        return start == end ? start : "\(start) – \(end)"
+    }
+
+    enum DayStyle { case today, tomorrow, later }
+}
+
+struct WritableCalendarOption: Equatable {
+    let identifier: String
+    let title: String
+    let color: NSColor
+}
+
+enum CalendarAuthState: Equatable {
+    case notDetermined
+    case authorized
+    case denied
+}
+
+enum CalendarBridgeError: LocalizedError {
+    case notAuthorized
+    case noWritableCalendar
+    case emptyTitle
+
+    var errorDescription: String? {
+        switch self {
+        case .notAuthorized: "尚未授权访问 Mac 系统日历"
+        case .noWritableCalendar: "未找到可写入的 Mac 日历账户"
+        case .emptyTitle: "请输入事件名称"
+        }
+    }
+}
+
+@MainActor
+final class CalendarBridge {
+    private let store = EKEventStore()
+    private let defaults: UserDefaults
+    private var observer: NSObjectProtocol?
+
+    private(set) var authState: CalendarAuthState = .notDetermined
+    private(set) var upcomingEvents: [CalendarEventItem] = []
+    private(set) var writableCalendars: [WritableCalendarOption] = []
+
+    var preferredCalendarID: String? {
+        get { defaults.string(forKey: "preferredCalendarID") }
+        set {
+            defaults.set(newValue, forKey: "preferredCalendarID")
+            onChange?()
+        }
+    }
+
+    var onChange: (() -> Void)?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        refreshAuthorizationAndEvents()
+        observer = NotificationCenter.default.addObserver(
+            forName: .EKEventStoreChanged,
+            object: store,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadEvents() }
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    var selectedWritableCalendar: WritableCalendarOption? {
+        if let id = preferredCalendarID, let match = writableCalendars.first(where: { $0.identifier == id }) {
+            return match
+        }
+        if let defaultID = store.defaultCalendarForNewEvents?.calendarIdentifier,
+           let match = writableCalendars.first(where: { $0.identifier == defaultID }) {
+            return match
+        }
+        return writableCalendars.first
+    }
+
+    func cyclePreferredCalendar() {
+        guard writableCalendars.count > 1 else { return }
+        let currentID = selectedWritableCalendar?.identifier
+        let idx = writableCalendars.firstIndex(where: { $0.identifier == currentID }) ?? -1
+        let next = writableCalendars[(idx + 1) % writableCalendars.count]
+        preferredCalendarID = next.identifier
+    }
+
+    func refreshAuthorizationAndEvents() {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if #available(macOS 14.0, *) {
+            switch status {
+            case .fullAccess:
+                authState = .authorized
+            case .notDetermined:
+                authState = .notDetermined
+            default:
+                authState = .denied
+            }
+        } else {
+            switch status {
+            case .authorized:
+                authState = .authorized
+            case .notDetermined:
+                authState = .notDetermined
+            default:
+                authState = .denied
+            }
+        }
+        if authState == .authorized {
+            reloadEvents()
+        } else {
+            upcomingEvents = []
+            writableCalendars = []
+            onChange?()
+        }
+    }
+
+    func requestAccess(completion: ((Bool) -> Void)? = nil) {
+        let finish: @Sendable (Bool) -> Void = { [weak self] granted in
+            DispatchQueue.main.async {
+                self?.refreshAuthorizationAndEvents()
+                completion?(granted)
+            }
+        }
+        if #available(macOS 14.0, *) {
+            store.requestFullAccessToEvents { granted, _ in finish(granted) }
+        } else {
+            store.requestAccess(to: .event) { granted, _ in finish(granted) }
+        }
+    }
+
+    func reloadEvents() {
+        guard authState == .authorized else {
+            upcomingEvents = []
+            writableCalendars = []
+            onChange?()
+            return
+        }
+        let calendars = store.calendars(for: .event)
+        writableCalendars = calendars
+            .filter(\.allowsContentModifications)
+            .map { cal in
+                WritableCalendarOption(
+                    identifier: cal.calendarIdentifier,
+                    title: cal.title,
+                    color: cal.color ?? .hex(0x5B9CF6)
+                )
+            }
+
+        let now = Date()
+        let start = Calendar.current.startOfDay(for: now)
+        let end = Calendar.current.date(byAdding: .day, value: 30, to: now) ?? now.addingTimeInterval(30 * 86400)
+        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+        let events = store.events(matching: predicate)
+            .filter { event in
+                if event.isAllDay {
+                    return Calendar.current.isDate(event.endDate, inSameDayAs: now) || event.endDate >= start
+                }
+                return event.endDate >= now
+            }
+            .sorted { a, b in
+                if a.startDate != b.startDate { return a.startDate < b.startDate }
+                if a.isAllDay != b.isAllDay { return a.isAllDay }
+                return (a.title ?? "") < (b.title ?? "")
+            }
+
+        upcomingEvents = events.prefix(12).map { event in
+            CalendarEventItem(
+                id: "\(event.eventIdentifier ?? UUID().uuidString)_\(event.startDate.timeIntervalSince1970)",
+                title: (event.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "未命名日程",
+                startDate: event.startDate,
+                endDate: event.endDate,
+                isAllDay: event.isAllDay,
+                calendarTitle: event.calendar.title,
+                calendarColor: event.calendar.color ?? .hex(0x5B9CF6),
+                calendarIdentifier: event.calendar.calendarIdentifier
+            )
+        }
+        onChange?()
+    }
+
+    /// Creates an event directly in macOS Calendar.app via EventKit.
+    func createEvent(title: String, day: Date, isAllDay: Bool, startHour: Int, startMinute: Int,
+                     durationMinutes: Int = 60) throws {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw CalendarBridgeError.emptyTitle }
+        guard authState == .authorized else { throw CalendarBridgeError.notAuthorized }
+
+        let targetCalendar: EKCalendar?
+        if let id = selectedWritableCalendar?.identifier {
+            targetCalendar = store.calendar(withIdentifier: id)
+        } else {
+            targetCalendar = store.defaultCalendarForNewEvents
+        }
+        guard let calendar = targetCalendar ?? store.calendars(for: .event).first(where: \.allowsContentModifications) else {
+            throw CalendarBridgeError.noWritableCalendar
+        }
+
+        let event = EKEvent(eventStore: store)
+        event.title = trimmed
+        event.calendar = calendar
+        event.isAllDay = isAllDay
+
+        let cal = Calendar.current
+        if isAllDay {
+            let dayStart = cal.startOfDay(for: day)
+            event.startDate = dayStart
+            event.endDate = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86400)
+        } else {
+            var comps = cal.dateComponents([.year, .month, .day], from: day)
+            comps.hour = startHour
+            comps.minute = startMinute
+            let start = cal.date(from: comps) ?? day
+            event.startDate = start
+            event.endDate = start.addingTimeInterval(TimeInterval(durationMinutes * 60))
+        }
+
+        try store.save(event, span: .thisEvent, commit: true)
+        reloadEvents()
+    }
+
+    func openInCalendarApp(date: Date) {
+        if let url = URL(string: "calshow:\(date.timeIntervalSinceReferenceDate)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openSystemCalendarPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}

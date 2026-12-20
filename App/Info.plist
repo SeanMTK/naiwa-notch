@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>Naifrog</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.naifrog.room</string>
+    <key>CFBundleName</key>
+    <string>奶蛙</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.2.0</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSCalendarsUsageDescription</key>
+    <string>奶蛙需要访问你的 Mac 系统日历，以便在待办界面展示最近日程，并支持直接新建事件同步到系统日历。</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>奶蛙需要读写你的 Mac 系统日历，以便在待办界面展示最近日程，并支持直接新建事件同步到系统日历。</string>
+</dict>
+</plist>
