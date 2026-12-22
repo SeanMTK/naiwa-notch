@@ -6,10 +6,12 @@ struct TodoItem: Codable, Identifiable, Equatable {
     var isCompleted: Bool
     let createdAt: Date
     var completedAt: Date?
-    let dayKey: String
+    var dayKey: String
+    var dueAt: Date?
+    var reminderDismissed: Bool?
 }
 
-/// Reserved animation hook frame for the future "naifrog runs left-to-right drawing the strikethrough" effect.
+/// Progress and text endpoints in overlay coordinates.
 struct FrogStrikeFrame {
     let itemID: UUID
     let lineStart: CGPoint
@@ -28,25 +30,43 @@ final class TodoStore {
     private let fileURL: URL
     var onChange: (() -> Void)?
 
-    init() {
+    convenience init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let dir = appSupport.appendingPathComponent("Naifrog", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        self.fileURL = dir.appendingPathComponent("todos.json")
+        self.init(fileURL: dir.appendingPathComponent("todos.json"))
+    }
+
+    init(fileURL: URL) {
+        self.fileURL = fileURL
         load()
     }
 
     var todayKey: String {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Date())
     }
 
     var visibleItems: [TodoItem] {
         let today = todayKey
-        // Keep all incomplete tasks (carrying over unfinished ones) plus tasks completed today.
-        return items.filter { !$0.isCompleted || $0.dayKey == today || isSameDay($0.completedAt, Date()) }
+        return items.filter { $0.dayKey == today || isSameDay($0.completedAt, Date()) }
+    }
+
+    var carryCount: Int {
+        let today = todayKey
+        return items.filter { !$0.isCompleted && $0.dayKey < today }.count
+    }
+
+    func carryForward() {
+        let today = todayKey
+        for index in items.indices where !items[index].isCompleted && items[index].dayKey < today {
+            items[index].dayKey = today
+        }
+        save()
+        onChange?()
     }
 
     var pendingItems: [TodoItem] {
@@ -62,15 +82,30 @@ final class TodoStore {
     }
 
     @discardableResult
-    func add(title: String) -> TodoItem? {
+    func add(title: String, dueAt: Date? = nil) -> TodoItem? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let item = TodoItem(id: UUID(), title: trimmed, isCompleted: false,
-                            createdAt: Date(), completedAt: nil, dayKey: todayKey)
+                            createdAt: Date(), completedAt: nil, dayKey: todayKey, dueAt: dueAt)
         items.append(item)
         save()
         onChange?()
         return item
+    }
+
+    func setDueDate(id: UUID, date: Date?) {
+        guard let index = items.firstIndex(where: { $0.id == id && !$0.isCompleted }) else { return }
+        items[index].dueAt = date
+        items[index].reminderDismissed = nil
+        save()
+        onChange?()
+    }
+
+    func dismissReminder(id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].reminderDismissed = true
+        save()
+        onChange?()
     }
 
     /// Toggles completion state and returns the new completion boolean (true means just completed).
@@ -78,6 +113,7 @@ final class TodoStore {
     func toggle(id: UUID) -> Bool {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
         items[idx].isCompleted.toggle()
+        if items[idx].isCompleted { items[idx].reminderDismissed = true }
         items[idx].completedAt = items[idx].isCompleted ? Date() : nil
         let completed = items[idx].isCompleted
         save()
@@ -88,6 +124,7 @@ final class TodoStore {
     func markCompleted(id: UUID) {
         guard let idx = items.firstIndex(where: { $0.id == id }), !items[idx].isCompleted else { return }
         items[idx].isCompleted = true
+        items[idx].reminderDismissed = true
         items[idx].completedAt = Date()
         save()
         onChange?()

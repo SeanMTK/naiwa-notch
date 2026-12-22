@@ -4,16 +4,14 @@ import ImageIO
 struct RoomArtwork {
     enum LoadingError: Error { case invalidImage(String) }
 
+    static let floorInset: CGFloat = 224
+
     let bedAndRack: NSImage
-    let walkway: NSImage
     let deskAndCooler: NSImage
-    let emptyChair: NSImage
+    let deskAndEmptyChair: NSImage
+    let bedAndEmptyRack: NSImage
     let seatedFrog: CGImage
     let dumbbell: CGImage
-    let emptyDumbbellRack: NSImage
-    let wall: NSImage
-    let wallAndBaseboard: NSImage
-    let floorboard: NSImage
     let head: NSImage
     let fullFrog: NSImage
 
@@ -25,16 +23,22 @@ struct RoomArtwork {
     init(studyRoom: URL?, frog: URL?) throws {
         let room = try Self.load(studyRoom, named: "StudyRoom")
         let frogImage = try Self.load(frog, named: "Frog")
-        bedAndRack = try Self.crop(room, to: CGRect(x: 42, y: 65, width: 786, height: 280))
-        walkway = try Self.crop(room, to: CGRect(x: 828, y: 65, width: 572, height: 280))
-        deskAndCooler = try Self.crop(room, to: CGRect(x: 1400, y: 65, width: 730, height: 280))
-        emptyChair = try Self.crop(room, to: WaterBreak.chairPatch.offsetBy(dx: 1400, dy: 417))
+        let left = CGRect(x: 42, y: 65, width: 786, height: 280)
+        let right = CGRect(x: 1400, y: 65, width: 730, height: 280)
+        let chairPatch = WaterBreak.chairPatch
+        let rackPatch = DumbbellFly.emptyRackPatchRect
+        guard let emptyChair = room.cropping(to: chairPatch.offsetBy(dx: right.minX, dy: 417)),
+              let wall = room.cropping(to: CGRect(x: 1087, y: left.minY, width: 1, height: left.height)) else {
+            throw LoadingError.invalidImage("StudyRoom")
+        }
+        bedAndRack = try Self.furniture(room, at: left, wall: wall)
+        bedAndEmptyRack = try Self.furniture(room, at: left, wall: wall,
+                                           replacing: rackPatch, with: Self.buildEmptyDumbbellRack(in: room))
+        deskAndCooler = try Self.furniture(room, at: right, wall: wall)
+        deskAndEmptyChair = try Self.furniture(room, at: right, wall: wall,
+                                              replacing: chairPatch, with: emptyChair)
         seatedFrog = try Self.isolateFrog(in: room)
         dumbbell = try Self.isolateDumbbell(in: room)
-        emptyDumbbellRack = try Self.buildEmptyDumbbellRack(in: room)
-        wall = try Self.crop(room, to: CGRect(x: 840, y: 66, width: 540, height: 220))
-        wallAndBaseboard = try Self.crop(room, to: CGRect(x: 895, y: 65, width: 100, height: 280))
-        floorboard = try Self.crop(room, to: CGRect(x: 873, y: 301, width: 135, height: 20))
         head = try Self.frogHead(from: frogImage)
         fullFrog = try Self.extractFullFrog(from: frogImage)
     }
@@ -47,12 +51,105 @@ struct RoomArtwork {
         return image
     }
 
-    private static func crop(_ image: CGImage, to rect: CGRect) throws -> NSImage {
-        guard let cropped = image.cropping(to: rect) else {
+    // The source art is flattened. Key out the painted wall above the baseboard and use
+    // the original furniture silhouettes below it, where wood and floor share colors.
+    private static func furniture(_ room: CGImage, at rect: CGRect, wall: CGImage,
+                                  replacing patchRect: CGRect = .zero, with patch: CGImage? = nil) throws -> NSImage {
+        let width = Int(rect.width)
+        let height = Int(rect.height)
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let alpha = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let crop = room.cropping(to: rect),
+              let art = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                  bytesPerRow: width * 4, space: space, bitmapInfo: alpha),
+              let reference = CGContext(data: nil, width: 1, height: height, bitsPerComponent: 8,
+                                        bytesPerRow: 4, space: space, bitmapInfo: alpha),
+              let mask = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                   bytesPerRow: width * 4, space: space, bitmapInfo: alpha),
+              let colors = art.data?.assumingMemoryBound(to: UInt8.self),
+              let wallColors = reference.data?.assumingMemoryBound(to: UInt8.self),
+              let footprints = mask.data?.assumingMemoryBound(to: UInt8.self) else {
             throw LoadingError.invalidImage("StudyRoom")
         }
-        return NSImage(cgImage: cropped, size: rect.size)
+
+        art.interpolationQuality = .none
+        art.draw(crop, in: CGRect(origin: .zero, size: rect.size))
+        if let patch {
+            art.draw(patch, in: CGRect(x: patchRect.minX, y: rect.height - patchRect.maxY,
+                                       width: patchRect.width, height: patchRect.height))
+        }
+        reference.draw(wall, in: CGRect(x: 0, y: 0, width: 1, height: height))
+        mask.translateBy(x: -rect.minX, y: rect.height + rect.minY)
+        mask.scaleBy(x: 1, y: -1)
+        mask.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        for outline in furnitureOutlines {
+            let path = CGMutablePath()
+            path.addLines(between: outline.map { CGPoint(x: $0.0, y: $0.1) })
+            path.closeSubpath()
+            mask.addPath(path)
+            mask.fillPath()
+        }
+
+        let sceneX = Int(rect.minX)
+        let leftScene = sceneX < 1400
+        for y in 0..<height {
+            let wallOffset = y * 4
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let sourceX = sceneX + x
+                if y >= Int(floorInset) {
+                    let coverage: Int
+                    if (1677...1812).contains(sourceX) {
+                        let r = Int(colors[offset])
+                        let g = Int(colors[offset + 1])
+                        let b = Int(colors[offset + 2])
+                        // The charcoal chair base is distinct from the warm floor in this area.
+                        coverage = max(r, g, b) < 120 && max(r, g, b) - min(r, g, b) < 25 ? 255 : 0
+                    } else {
+                        coverage = Int(footprints[offset + 3])
+                    }
+                    for channel in 0..<4 {
+                        colors[offset + channel] = UInt8(Int(colors[offset + channel]) * coverage / 255)
+                    }
+                    continue
+                }
+                let inFurnitureArea = leftScene ? (90...815).contains(sourceX) && y >= 88
+                                                : (1418...2098).contains(sourceX)
+                guard inFurnitureArea else {
+                    for channel in 0..<4 { colors[offset + channel] = 0 }
+                    continue
+                }
+                // The blanket is close in hue to the old wall. Its interior stays opaque.
+                if footprints[offset + 3] == 255 { continue }
+                let difference = max(abs(Int(colors[offset]) - Int(wallColors[wallOffset])),
+                                     abs(Int(colors[offset + 1]) - Int(wallColors[wallOffset + 1])),
+                                     abs(Int(colors[offset + 2]) - Int(wallColors[wallOffset + 2])))
+                guard difference < 31 else { continue }
+                let coverage = max(0, difference - 10) * 255 / 21
+                // Unmix the old wall color at the feathered edge before drawing over white.
+                for channel in 0..<3 {
+                    let matte = Int(wallColors[wallOffset + channel]) * (255 - coverage) / 255
+                    colors[offset + channel] = UInt8(min(coverage, max(0, Int(colors[offset + channel]) - matte)))
+                }
+                colors[offset + 3] = UInt8(coverage)
+            }
+        }
+        guard let result = art.makeImage() else { throw LoadingError.invalidImage("StudyRoom") }
+        return NSImage(cgImage: result, size: rect.size)
     }
+
+    // Source-image coordinates for the blanket and the pieces crossing the floor line.
+    private static let furnitureOutlines: [[(CGFloat, CGFloat)]] = [
+        [(234, 241), (240, 233), (248, 228), (261, 217), (273, 210), (490, 210),
+         (491, 216), (500, 221), (512, 230), (519, 238), (519, 265), (491, 281), (234, 281)],
+        [(92, 283), (522, 283), (522, 300), (513, 314), (507, 314), (501, 326), (494, 333),
+         (456, 333), (456, 319), (158, 319), (143, 333), (92, 333)],
+        [(562, 284), (591, 284), (591, 320), (588, 326), (562, 326)],
+        [(773, 284), (809, 284), (807, 323), (778, 323)],
+        [(1422, 283), (1544, 283), (1544, 316), (1540, 321), (1427, 321)],
+        [(1857, 281), (1880, 281), (1880, 331), (1857, 331)],
+        [(2058, 281), (2084, 281), (2084, 331), (2058, 331)]
+    ]
 
     private static func isolateFrog(in room: CGImage) throws -> CGImage {
         let rect = WaterBreak.sprite.offsetBy(dx: 1400, dy: 65)
@@ -135,7 +232,7 @@ struct RoomArtwork {
         return image
     }
 
-    private static func buildEmptyDumbbellRack(in room: CGImage) throws -> NSImage {
+    private static func buildEmptyDumbbellRack(in room: CGImage) throws -> CGImage {
         let patchRect = DumbbellFly.emptyRackPatchRect
         let width = Int(patchRect.width)
         let height = Int(patchRect.height)
@@ -171,7 +268,7 @@ struct RoomArtwork {
             }
         }
         guard let patch = outCtx.makeImage() else { throw LoadingError.invalidImage("StudyRoom") }
-        return NSImage(cgImage: patch, size: patchRect.size)
+        return patch
     }
 
     private static func frogHead(from image: CGImage) throws -> NSImage {
@@ -241,21 +338,6 @@ struct RoomArtwork {
     }
 }
 
-/// Reserved focus-completion interaction placeholder in the study room.
-/// TODO: Replace with custom naifrog celebration animation once the character action frames are designed.
-struct FocusCelebrationState {
-    static let duration: TimeInterval = 4.2
-    let time: TimeInterval
-    let label: String
-
-    var progress: CGFloat { CGFloat(min(1, max(0, time / Self.duration))) }
-    var alpha: CGFloat {
-        if time < 0.35 { return CGFloat(time / 0.35) }
-        if time > Self.duration - 0.55 { return CGFloat(max(0, (Self.duration - time) / 0.55)) }
-        return 1
-    }
-}
-
 /// Post-reminder interactive confirmation state: frog glances sideways at the user ("惊鸿一瞥")
 /// while displaying a clickable speech bubble ("喝过水了嘛" / "运动好了嘛").
 /// The notch remains locked open until the user clicks the bubble to confirm.
@@ -321,6 +403,30 @@ struct ReminderConfirmationState {
 }
 
 final class RoomCanvas: FlippedView {
+    private var milano: MilanoRoom?
+    var theme: AppTheme = .cozyRoom {
+        didSet {
+            guard theme != oldValue else { return }
+            milano = theme == .darkNotch ? MilanoRoom() : nil
+            frog.darkHardware = milano != nil
+            weatherCallout.theme = theme
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    // Reserved for a future seated listening pose. Furniture actions keep their own timing.
+    var isMusicPlaying = false
+    var onWeatherSettings: (() -> Void)?
+    var onDismissWeatherHint: (() -> Void)?
+    var onWeatherVisibility: ((Bool) -> Void)?
+    private let windowButton = ClearActionButton()
+    private let weatherCallout = WeatherCallout(frame: .zero)
+    private var forecastOpen = false
+    let windowPainter = WindowPainter()
+    var onDesk: (() -> Void)?
+    private let deskButton = ClearActionButton()
+    private let celebrationButton = ClearActionButton()
     var onDrink: (() -> Void)?
     var onExercise: (() -> Void)?
     var onBedClick: (() -> Void)?
@@ -328,9 +434,17 @@ final class RoomCanvas: FlippedView {
     var metrics: NotchMetrics { didSet { needsLayout = true; needsDisplay = true } }
     var isInteractive: Bool = false {
         didSet {
+            if oldValue != isInteractive {
+                if !isInteractive { forecastOpen = false }
+                refreshWindowAnimation()
+                onWeatherVisibility?(isInteractive)
+                updateWeatherVisibility()
+            }
             coolerButton.isHidden = !isInteractive
             dumbbellRackButton.isHidden = !isInteractive
             bedButton.isHidden = !isInteractive
+            deskButton.isHidden = !isInteractive
+            celebrationButton.isHidden = !isInteractive || focusCelebration == nil
             updateReminderBubbleButton()
         }
     }
@@ -360,7 +474,14 @@ final class RoomCanvas: FlippedView {
         }
     }
     var focusCelebration: FocusCelebrationState? {
-        didSet { needsDisplay = true }
+        didSet {
+            if (oldValue == nil) != (focusCelebration == nil) {
+                celebrationButton.isHidden = !isInteractive || focusCelebration == nil
+                syncInteractionButtons()
+                needsLayout = true
+            }
+            needsDisplay = true
+        }
     }
 
     var currentGapUnits: CGFloat { roomLayout.gapUnits }
@@ -370,9 +491,26 @@ final class RoomCanvas: FlippedView {
     private let coolerButton = ClearActionButton()
     private let dumbbellRackButton = ClearActionButton()
     private let bedButton = ClearActionButton()
+    let agendaBubble = AgendaBubble(frame: .zero)
+    var agendaGlance: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    func showAgenda(_ alert: AgendaAlert, position: String) {
+        agendaBubble.present(alert, position: position)
+        agendaBubble.isHidden = false
+        syncInteractionButtons()
+        needsLayout = true
+    }
+
+    func hideAgenda() {
+        agendaGlance = 0
+        agendaBubble.clear()
+        syncInteractionButtons()
+    }
+
     private let reminderBubbleButton = ClearActionButton()
     private var reminderBubbleHovered = false { didSet { needsDisplay = true } }
-    private var reminderBubbleTracking: NSTrackingArea?
 
     init(metrics: NotchMetrics, artwork: RoomArtwork) {
         self.metrics = metrics
@@ -380,6 +518,14 @@ final class RoomCanvas: FlippedView {
         self.frog = FrogPainter(sprite: artwork.seatedFrog, dumbbell: artwork.dumbbell)
         super.init(frame: CGRect(origin: .zero, size: metrics.openSize))
         autoresizingMask = [.width, .height]
+        for button in [deskButton, celebrationButton] {
+            button.toolTip = "打开专注时长"
+            button.setAccessibilityLabel("打开专注时长")
+            button.target = self
+            button.action = #selector(deskTapped)
+            button.isHidden = true
+            addSubview(button)
+        }
         coolerButton.setAccessibilityLabel("饮水机，喝水")
         coolerButton.action = #selector(drink)
         coolerButton.target = self
@@ -403,17 +549,76 @@ final class RoomCanvas: FlippedView {
         reminderBubbleButton.target = self
         reminderBubbleButton.isHidden = true
         addSubview(reminderBubbleButton)
+        agendaBubble.isHidden = true
+        agendaBubble.wantsLayer = true
+        addSubview(agendaBubble)
+        windowButton.setAccessibilityLabel("窗外天气")
+        windowButton.target = self
+        windowButton.action = #selector(windowTapped)
+        windowButton.isHidden = true
+        addSubview(windowButton)
+        weatherCallout.isHidden = true
+        weatherCallout.onOpen = { [weak self] in self?.onWeatherSettings?() }
+        weatherCallout.onClose = { [weak self] in
+            guard let self else { return }
+            self.forecastOpen = false
+            if self.weatherCallout.display?.showHint == true { self.onDismissWeatherHint?() }
+            self.updateWeatherVisibility()
+        }
+        addSubview(weatherCallout)
+        windowPainter.onFrame = { [weak self] whole in
+            guard let self, self.isInteractive else { return }
+            if whole { self.needsDisplay = true }
+            else { self.setNeedsDisplay(self.windowButton.frame.insetBy(dx: -2, dy: -2)) }
+        }
+        // Track the bobbing button itself. An inVisibleRect area on the canvas covers the entire room.
+        reminderBubbleButton.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil
+        ))
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    func updateWeather(_ display: WeatherDisplay) {
+        weatherCallout.display = display
+        windowPainter.setScene(display.scene)
+        updateWeatherVisibility()
+        needsLayout = true
+    }
+
+    func refreshWindowAnimation(suspended: Bool = false) {
+        windowPainter.setVisible(isInteractive && !suspended,
+                                 reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    @objc private func windowTapped() {
+        guard let display = weatherCallout.display else { return }
+        if display.needsCity { onWeatherSettings?(); return }
+        forecastOpen.toggle()
+        updateWeatherVisibility()
+    }
+
+    private func updateWeatherVisibility() {
+        let sleepIdle = bedtimeSleep == nil || bedtimeSleep?.stage == .sleepLoop
+        let available = isInteractive && !onStage && agendaBubble.isHidden && reminderConfirmation == nil &&
+            focusCelebration == nil && waterBreak == nil && dumbbellFly == nil && sleepIdle
+        windowButton.isHidden = !available
+        if !available { forecastOpen = false }
+        weatherCallout.isHidden = !available || (!forecastOpen && weatherCallout.display?.showHint != true)
+    }
+
     private func syncInteractionButtons() {
-        let idle = waterBreak == nil && dumbbellFly == nil && bedtimeSleep == nil && reminderConfirmation == nil
+        updateWeatherVisibility()
+        let idle = focusCelebration == nil && !onStage && agendaBubble.isHidden && waterBreak == nil && dumbbellFly == nil && bedtimeSleep == nil && reminderConfirmation == nil
+        deskButton.isEnabled = idle
         coolerButton.isEnabled = idle
         dumbbellRackButton.isEnabled = idle
-        bedButton.isEnabled = idle || (bedtimeSleep?.stage == .sleepLoop)
+        let sleeping = bedtimeSleep?.stage == .sleepLoop
+        bedButton.isEnabled = idle || (sleeping && agendaBubble.isHidden)
+        bedButton.toolTip = sleeping ? "点击叫醒奶蛙" : "点击让奶蛙去睡觉"
     }
 
     private func updateReminderBubbleButton() {
@@ -429,18 +634,6 @@ final class RoomCanvas: FlippedView {
         reminderBubbleButton.setAccessibilityLabel("\(confirm.text)，点击确认完成")
         reminderBubbleButton.isHidden = false
         reminderBubbleButton.isEnabled = true
-        refreshBubbleTrackingArea(for: reminderBubbleButton.frame)
-    }
-
-    private func refreshBubbleTrackingArea(for rect: CGRect) {
-        if let existing = reminderBubbleTracking {
-            if existing.rect == rect { return }
-            removeTrackingArea(existing)
-        }
-        let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        reminderBubbleTracking = area
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -453,7 +646,34 @@ final class RoomCanvas: FlippedView {
         if reminderBubbleHovered { reminderBubbleHovered = false }
     }
 
-    private var roomLayout: StudyRoomLayout {
+    private var breakoutWalk: BreakoutDrawing?
+    private var screenOffset: CGFloat { metrics.panelFrame.minX - metrics.screenFrame.minX }
+
+    func updateBreakout(_ frame: BreakoutFrame?) {
+        if let frame, frame.hopTime == nil, !frame.usesOverlay {
+            breakoutWalk = BreakoutDrawing(frame)
+            needsDisplay = true
+        } else if breakoutWalk != nil {
+            breakoutWalk = nil
+            needsDisplay = true
+        }
+        breakoutHop = frame?.hopTime.map(WaterBreak.init(at:))
+    }
+
+    func hitsBreakout(at point: CGPoint) -> Bool {
+        let local = CGPoint(x:point.x-metrics.screenFrame.minX, y:metrics.screenFrame.maxY-point.y)
+        return breakoutWalk?.hits(local) == true
+    }
+
+    private(set) var breakoutHop: WaterBreak? {
+        didSet { if oldValue != nil || breakoutHop != nil { needsDisplay = true } }
+    }
+
+    var onStage = false {
+        didSet { syncInteractionButtons(); needsDisplay = true }
+    }
+
+    var roomLayout: StudyRoomLayout {
         let inset = metrics.look(for: .open).topRadius
         let body = CGRect(x: inset, y: metrics.camera.height, width: max(0, bounds.width - 2 * inset),
                           height: max(0, bounds.height - metrics.camera.height))
@@ -462,12 +682,28 @@ final class RoomCanvas: FlippedView {
 
     override func layout() {
         super.layout()
+        let geometry = WindowGeometry(layout: roomLayout, cameraHeight: metrics.camera.height)
+        windowButton.frame = milano == nil ? geometry.frame : MilanoRoom.window(roomLayout, metrics.camera.height)
+        let available = max(145, roomLayout.right.midX - windowButton.frame.maxX - 24)
+        let width = weatherCallout.display?.needsCity == true ? 148 : min(209, available)
+        weatherCallout.frame = CGRect(x: windowButton.frame.maxX + 8, y: floor(windowButton.frame.midY - 22), width: width, height: 44)
         coolerButton.frame = roomLayout.cooler
         dumbbellRackButton.frame = roomLayout.dumbbellRack
         bedButton.frame = roomLayout.bed
+        deskButton.frame = roomLayout.roomRect(CGRect(x: 230, y: 20, width: 475, height: 245))
+        if let celebration = focusCelebration {
+            let w = ceil((celebration.label as NSString).size(withAttributes: [.font:NSFont.boldSystemFont(ofSize:10.5)]).width) + 20
+            celebrationButton.frame = CGRect(x:roomLayout.walkway.midX-w/2, y:metrics.camera.height+9, width:w, height:30)
+        }
+        let eye = roomLayout.roomRect(CGRect(x: 316, y: 34, width: 1, height: 1)).origin
+        let size = AgendaBubble.size
+        agendaBubble.frame = CGRect(x: max(14, floor(eye.x - size.width - 7)),
+                                    y: max(metrics.camera.height + 4, floor(eye.y - size.height - 4)),
+                                    width: size.width, height: size.height)
         updateReminderBubbleButton()
     }
 
+    @objc private func deskTapped() { onDesk?() }
     @objc private func drink() { onDrink?() }
     @objc private func exercise() { onExercise?() }
     @objc private func bedTapped() { onBedClick?() }
@@ -482,67 +718,97 @@ final class RoomCanvas: FlippedView {
         context.saveGraphicsState()
         context.imageInterpolation = .none
 
-        draw(artwork.wall, in: bounds)
-        let floorY = layout.scene.maxY - 1
-        let plankHeight = max(1, (layout.scene.height / 9).rounded())
-        for y in stride(from: floorY, to: bounds.maxY, by: plankHeight) {
-            draw(artwork.floorboard, in: CGRect(x: 0, y: y, width: bounds.width, height: plankHeight))
-        }
-        draw(artwork.wallAndBaseboard, in: CGRect(x: 0, y: layout.scene.minY,
-                                                width: bounds.width, height: layout.scene.height))
-        draw(artwork.bedAndRack, in: layout.left)
-        draw(artwork.walkway, in: layout.walkway)
-        draw(artwork.deskAndCooler, in: layout.right)
-
-        let wallSpace = layout.scene.minY - cameraHeight
-        let unit = min(layout.scene.width / 246, wallSpace / 36)
-        if unit >= 1 {
-            let wallCenter = cameraHeight + wallSpace * 0.46
-            RoomDecor.window.draw(at: CGPoint(x: layout.left.minX + layout.left.width * 0.36, y: wallCenter),
-                                  unit: unit)
-            RoomDecor.shelf.draw(at: CGPoint(x: layout.right.midX + layout.right.width * 0.14, y: wallCenter),
-                                 unit: unit)
-        }
-
-        if let sleep = bedtimeSleep {
-            if sleep.active > 0 {
-                artwork.emptyChair.draw(in: layout.roomRect(BedtimeSleep.chairPatchLocal), from: .zero,
-                                        operation: .sourceOver, fraction: sleep.active,
-                                        respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
+        let actionFade = focusCelebration?.transition.active ?? waterBreak?.active ?? 0
+        let chairFade: CGFloat = onStage ? (breakoutHop?.active ?? 1) : bedtimeSleep?.active ?? dumbbellFly?.active ?? actionFade
+        let geometry = WindowGeometry(layout: layout, cameraHeight: cameraHeight)
+        let empty = dumbbellFly?.rackEmpty == true
+        if let milano {
+            milano.draw(in: context.cgContext, bounds: bounds, room: layout, camera: cameraHeight,
+                        weather: windowPainter, emptyRack: empty, frog: artwork.seatedFrog, seated: 1 - chairFade)
+        } else {
+            drawBackdrop(floorY: layout.scene.minY + RoomArtwork.floorInset * layout.scale)
+            draw(empty ? artwork.bedAndEmptyRack : artwork.bedAndRack, in: layout.left)
+            drawDesk(in: layout.right, emptyChairFraction: chairFade, context: context.cgContext)
+            if geometry.unit >= 1 {
+                windowPainter.drawWindow(geometry, in: context.cgContext)
+                RoomDecor.shelf.draw(at: CGPoint(x: layout.right.midX + layout.right.width * 0.14, y: geometry.center.y),
+                                     unit: geometry.unit)
             }
+        }
+
+        if milano != nil && (bedtimeSleep != nil || dumbbellFly != nil || focusCelebration?.reduced == false || onStage && breakoutHop == nil) {
+            frog.draw(WaterBreak(at: 0), in: layout)
+        }
+        if let sleep = bedtimeSleep {
             frog.draw(sleep, in: layout)
         } else if let fly = dumbbellFly {
-            if fly.active > 0 {
-                artwork.emptyChair.draw(in: layout.roomRect(DumbbellFly.chairPatchLocal), from: .zero,
-                                        operation: .sourceOver, fraction: fly.active,
-                                        respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
-            }
-            if fly.rackEmpty {
-                artwork.emptyDumbbellRack.draw(in: layout.fullRoomRect(DumbbellFly.emptyRackPatchRect), from: .zero,
-                                               operation: .sourceOver, fraction: 1,
-                                               respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
-            }
             frog.draw(fly, in: layout, bounds: bounds, cameraHeight: cameraHeight)
-        } else {
-            let pose = waterBreak ?? WaterBreak(at: 0)
-            if pose.active > 0 {
-                artwork.emptyChair.draw(in: layout.roomRect(WaterBreak.chairPatch), from: .zero,
-                                        operation: .sourceOver, fraction: pose.active,
-                                        respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
-            }
-            frog.draw(pose, in: layout)
+        } else if let celebration = focusCelebration, !celebration.reduced {
+            frog.drawCelebration(celebration, in: layout)
+        } else if let hop = breakoutHop {
+            frog.draw(hop, in: layout)
+        } else if !onStage {
+            frog.draw(waterBreak ?? WaterBreak(at: 0), in: layout)
         }
 
+        drawSeatedSideGlance(glance: reminderConfirmation?.glance ?? agendaGlance, in: layout)
+        let pane = milano == nil ? geometry.frame : MilanoRoom.window(layout, cameraHeight)
+        windowPainter.drawLight(in: bounds, layout: layout, pane: pane, context: context.cgContext, dark: milano != nil)
+
+        if let walk = breakoutWalk {
+            context.saveGraphicsState()
+            context.cgContext.translateBy(x:-screenOffset, y:0)
+            walk.draw(in:context.cgContext, bounds:bounds)
+            context.restoreGraphicsState()
+        }
         if let celebration = focusCelebration {
-            drawCelebrationPlaceholder(celebration, in: layout)
+            drawCelebrationBadge(celebration, in: layout)
         }
 
         if let confirm = reminderConfirmation {
-            drawSeatedSideGlance(glance: confirm.glance, in: layout)
             drawReminderConfirmationBubble(confirm, in: layout)
         }
 
         context.restoreGraphicsState()
+    }
+
+    private func drawBackdrop(floorY: CGFloat) {
+        PaperAppearance.draw(in: CGRect(x: 0, y: 0, width: bounds.width, height: floorY - 7))
+        PaperAppearance.ink.setFill()
+        CGRect(x: 0, y: floorY - 7, width: bounds.width, height: 7).fill()
+        NSColor.hex(0xECE8DF).setFill()
+        CGRect(x: 0, y: floorY - 5.6, width: bounds.width, height: 4).fill()
+
+        let floorDepth = bounds.maxY - floorY
+        let marks: [CGFloat] = [0, 0.18, 0.38, 0.66, 1]
+        let seam = NSColor.hex(0x6F675B, alpha: 0.3)
+        for row in 0..<(marks.count - 1) {
+            let y = floorY + marks[row] * floorDepth
+            let height = (marks[row + 1] - marks[row]) * floorDepth
+            (row.isMultiple(of: 2) ? PaperAppearance.floor : PaperAppearance.alternateFloor).setFill()
+            CGRect(x: 0, y: y, width: bounds.width, height: height).fill()
+            seam.setFill()
+            if row > 0 { CGRect(x: 0, y: y, width: bounds.width, height: 0.7).fill() }
+            for x in stride(from: CGFloat(18 + row * 73 % 95), to: bounds.width, by: 108) {
+                CGRect(x: x, y: y + 0.7, width: 0.75, height: max(0, height - 0.7)).fill()
+            }
+        }
+    }
+
+    private func drawDesk(in rect: CGRect, emptyChairFraction fraction: CGFloat, context: CGContext) {
+        if fraction <= 0 {
+            draw(artwork.deskAndCooler, in: rect)
+        } else if fraction >= 1 {
+            draw(artwork.deskAndEmptyChair, in: rect)
+        } else {
+            // Blend the two transparent states together before compositing over the wallpaper.
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            artwork.deskAndCooler.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1 - fraction,
+                                      respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
+            artwork.deskAndEmptyChair.draw(in: rect, from: .zero, operation: .plusLighter, fraction: fraction,
+                                          respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
+            context.endTransparencyLayer()
+        }
     }
 
     /// Draws the seated frog's sideways back-glance ("惊鸿一瞥") right over the original pixel eye
@@ -582,7 +848,7 @@ final class RoomCanvas: FlippedView {
         let frogTopLeft = layout.roomRect(CGRect(x: 316, y: 34, width: 1, height: 1)).origin
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10.8, weight: .semibold),
-            .foregroundColor: NSColor.hex(0x3B2A1C, alpha: confirm.alpha)
+            .foregroundColor: PaperAppearance.ink.withAlphaComponent(confirm.alpha)
         ]
         let textSize = (confirm.text as NSString).size(withAttributes: attrs)
         let padLeft: CGFloat = 10
@@ -591,9 +857,9 @@ final class RoomCanvas: FlippedView {
         let bw = ceil(textSize.width + padLeft + padRight)
         let bh = ceil(textSize.height + padY * 2)
 
-        // Position in the clean sage-green wall area upper-left of the seated frog (clear of shelf on right & head below)
+        // Keep the bubble on the wall to the left of the shelf.
         let anchor = CGPoint(x: frogTopLeft.x - 2, y: frogTopLeft.y - 2)
-        let bx = max(14, min(bounds.width - bw - 14, anchor.x - bw * 0.84))
+        let bx = max(14, min(bounds.width - bw - 14, anchor.x - bw - 7))
         let by = max(metrics.camera.height + 8, anchor.y - bh - 12 + confirm.gentleBob)
         let rect = CGRect(x: bx, y: by, width: bw, height: bh)
         let tailBaseX = max(rect.minX + 14, min(rect.maxX - 14, anchor.x - 8))
@@ -609,12 +875,8 @@ final class RoomCanvas: FlippedView {
         let alpha = confirm.alpha
         let hovered = reminderBubbleHovered && !confirm.isDismissing
 
-        let fillColor = hovered
-            ? NSColor.hex(0xFFF6DF, alpha: 0.98 * alpha)
-            : NSColor.hex(0xFFFDF7, alpha: 0.97 * alpha)
-        let strokeColor = hovered
-            ? NSColor.hex(0xB87A3D, alpha: 0.88 * alpha)
-            : NSColor.hex(0x8F6B4A, alpha: 0.65 * alpha)
+        let fillColor = (hovered ? PaperAppearance.yellow : PaperAppearance.surface).withAlphaComponent(alpha)
+        let strokeColor = PaperAppearance.ink.withAlphaComponent(alpha)
 
         cg.saveGState()
         cg.setShouldAntialias(true)
@@ -623,14 +885,11 @@ final class RoomCanvas: FlippedView {
         cg.translateBy(x: -geom.anchor.x, y: -geom.anchor.y)
 
         let rect = geom.rect
-        let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height * 0.48, yRadius: rect.height * 0.48)
-
-        cg.saveGState()
-        cg.setShadow(offset: CGSize(width: 0, height: -1.8), blur: hovered ? 6 : 4.5,
-                     color: NSColor.black.withAlphaComponent((hovered ? 0.20 : 0.14) * alpha).cgColor)
+        let pill = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+        strokeColor.setFill()
+        NSBezierPath(roundedRect: rect.offsetBy(dx: 1.5, dy: 1.5), xRadius: 6, yRadius: 6).fill()
         fillColor.setFill()
         pill.fill()
-        cg.restoreGState()
 
         // Cute pointer tail aiming down-right at the seated frog's head
         let tail = NSBezierPath()
@@ -642,14 +901,15 @@ final class RoomCanvas: FlippedView {
         tail.fill()
 
         strokeColor.setStroke()
-        pill.lineWidth = hovered ? 1.45 : 1.15
+        pill.lineWidth = 1.6
         pill.stroke()
 
         let tailEdge = NSBezierPath()
         tailEdge.move(to: CGPoint(x: geom.tailBaseX - 4.4, y: rect.maxY - 0.3))
         tailEdge.line(to: geom.anchor)
         tailEdge.line(to: CGPoint(x: geom.tailBaseX + 4.4, y: rect.maxY - 0.3))
-        tailEdge.lineWidth = hovered ? 1.45 : 1.15
+        tailEdge.lineWidth = pill.lineWidth
+        tailEdge.lineJoinStyle = .round
         tailEdge.stroke()
 
         // Seamless join at tail base
@@ -660,21 +920,17 @@ final class RoomCanvas: FlippedView {
         (confirm.text as NSString).draw(at: geom.textOrigin, withAttributes: geom.textAttrs)
 
         // Subtle clickable confirmation checkmark badge on the right side of the bubble
-        let accent = confirm.kind.accentColor
         let badgeRadius: CGFloat = 6.2
         let badgeRect = CGRect(x: geom.checkCenter.x - badgeRadius, y: geom.checkCenter.y - badgeRadius,
                                width: badgeRadius * 2, height: badgeRadius * 2)
-        accent.withAlphaComponent((hovered ? 0.96 : 0.22) * alpha).setFill()
+        (hovered ? PaperAppearance.ink : PaperAppearance.yellow).withAlphaComponent(alpha).setFill()
         NSBezierPath(ovalIn: badgeRect).fill()
 
         let check = NSBezierPath()
         check.move(to: CGPoint(x: geom.checkCenter.x - 3.0, y: geom.checkCenter.y + 0.2))
         check.line(to: CGPoint(x: geom.checkCenter.x - 0.7, y: geom.checkCenter.y + 2.4))
         check.line(to: CGPoint(x: geom.checkCenter.x + 3.1, y: geom.checkCenter.y - 2.2))
-        let checkStroke = hovered
-            ? NSColor.hex(0xFFFDF8, alpha: alpha)
-            : (accent.blended(withFraction: 0.32, of: .black) ?? accent).withAlphaComponent(alpha)
-        checkStroke.setStroke()
+        (hovered ? PaperAppearance.surface : PaperAppearance.ink).withAlphaComponent(alpha).setStroke()
         check.lineWidth = 1.45
         check.lineCapStyle = .round
         check.lineJoinStyle = .round
@@ -683,25 +939,22 @@ final class RoomCanvas: FlippedView {
         cg.restoreGState()
     }
 
-    /// Lightweight reserved feedback shown when Focus completes; easily replaced by full frog animation later.
-    private func drawCelebrationPlaceholder(_ celebration: FocusCelebrationState, in layout: StudyRoomLayout) {
-        let frogTop = layout.roomRect(CGRect(x: 335, y: 12, width: 1, height: 1)).origin
-        let bob = sin(celebration.time * 4.2) * 3.0
+    private func drawCelebrationBadge(_ celebration: FocusCelebrationState, in layout: StudyRoomLayout) {
+        let frogTop = CGPoint(x: layout.walkway.midX, y: metrics.camera.height + 39)
+        let bob = celebration.reduced ? 0 : sin(celebration.time * 4.2) * 2
         let alpha = celebration.alpha
-
-        // Warm golden pixel sparkles around the seated frog
-        let sparkleOffsets: [(CGFloat, CGFloat, Double)] = [
-            (-28, -4, 0.0), (26, -10, 0.4), (-16, -24, 0.8), (18, -28, 1.2)
-        ]
-        for (dx, dy, phase) in sparkleOffsets {
-            let pulse = 0.55 + 0.45 * sin(celebration.time * 6.5 + phase * 3.14)
-            let sx = frogTop.x + dx
-            let sy = frogTop.y + dy - CGFloat(celebration.progress * 8)
-            NSColor.hex(0xFCE07E, alpha: alpha * CGFloat(pulse)).setFill()
-            CGRect(x: sx - 2, y: sy - 2, width: 4, height: 4).fill()
-            NSColor.hex(0xFFF9DE, alpha: alpha * CGFloat(pulse)).setFill()
-            CGRect(x: sx - 1, y: sy - 4, width: 2, height: 8).fill()
-            CGRect(x: sx - 4, y: sy - 1, width: 8, height: 2).fill()
+        if celebration.dancing {
+            for side: CGFloat in [-1, 1] {
+                for i in 0..<3 {
+                    let t = (celebration.time * 1.5 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    let x = layout.walkway.midX + side * (38 + 36 * t)
+                    let y = layout.scene.midY - 4 - 53 * t + CGFloat(i % 2) * 14
+                    let radius = 4 * sin(.pi * t)
+                    NSColor.hex(i == 1 ? 0xff9462 : 0xffd348).setFill()
+                    CGRect(x: x - radius, y: y - 1, width: radius * 2, height: 2).fill()
+                    CGRect(x: x - 1, y: y - radius, width: 2, height: radius * 2).fill()
+                }
+            }
         }
 
         // Cozy pill badge floating near the frog
@@ -713,7 +966,7 @@ final class RoomCanvas: FlippedView {
         let size = text.size(withAttributes: attrs)
         let pillW = size.width + 18
         let pillH: CGFloat = 22
-        let pillRect = CGRect(x: min(bounds.width - pillW - 18, max(20, frogTop.x - pillW * 0.72)),
+        let pillRect = CGRect(x: min(bounds.width - pillW - 18, max(20, frogTop.x - pillW * 0.5)),
                               y: max(metrics.camera.height + 8, frogTop.y - 26 + CGFloat(bob)),
                               width: pillW, height: pillH)
         let pill = NSBezierPath(roundedRect: pillRect, xRadius: 11, yRadius: 11)

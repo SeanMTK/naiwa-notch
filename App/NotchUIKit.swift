@@ -3,7 +3,7 @@ import AppKit
 /// Clean, clickable AppKit button rendered directly with CoreGraphics for crisp Retina aesthetics.
 final class StyledPillButton: NSControl {
     enum IconKind {
-        case none, clock, todo, bell, gear, backChevron, plus, close, play, pause
+        case none, clock, todo, bell, music, gear, backChevron, plus, close, play, pause
     }
 
     var titleText: String = "" { didSet { needsDisplay = true } }
@@ -12,6 +12,7 @@ final class StyledPillButton: NSControl {
     var hoverBGColor: NSColor? { didSet { needsDisplay = true } }
     var borderColor: NSColor = .clear { didSet { needsDisplay = true } }
     var borderWidth: CGFloat = 1 { didSet { needsDisplay = true } }
+    var shadowOffset: CGFloat = 0 { didSet { needsDisplay = true } }
     var textColor: NSColor = .white { didSet { needsDisplay = true } }
     override var font: NSFont? { didSet { needsDisplay = true } }
     var cornerRadius: CGFloat = 8 { didSet { needsDisplay = true } }
@@ -27,7 +28,7 @@ final class StyledPillButton: NSControl {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
+        guard tracking == nil else { return } // .inVisibleRect follows resizing and scrolling.
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -59,8 +60,14 @@ final class StyledPillButton: NSControl {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let inset = borderWidth / 2
-        let rect = bounds.insetBy(dx: inset, dy: inset)
+        let rect = CGRect(x: inset, y: inset, width: max(0, bounds.width - 2 * inset - shadowOffset),
+                          height: max(0, bounds.height - 2 * inset - shadowOffset))
         let path = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
+        if shadowOffset > 0 {
+            borderColor.setFill()
+            let shadow = rect.offsetBy(dx: shadowOffset, dy: shadowOffset)
+            NSBezierPath(roundedRect: shadow, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+        }
 
         var fill = hovered ? (hoverBGColor ?? bgColor.blended(withFraction: 0.08, of: .white) ?? bgColor) : bgColor
         if pressed {
@@ -94,8 +101,8 @@ final class StyledPillButton: NSControl {
         if hasIcon { totalW += iconSide + (titleText.isEmpty ? 0 : 4) }
         totalW += titleSize.width
 
-        var x = (bounds.width - totalW) / 2
-        let midY = bounds.height / 2
+        var x = rect.midX - totalW / 2
+        let midY = rect.midY
 
         if let dotColor {
             dotColor.setFill()
@@ -113,6 +120,13 @@ final class StyledPillButton: NSControl {
             let textRect = CGRect(x: x, y: midY - titleSize.height / 2 - 0.5, width: titleSize.width + 2, height: titleSize.height)
             (titleText as NSString).draw(in: textRect, withAttributes: attrs)
         }
+    }
+
+    func useOutline(_ palette: ThemePalette, darkRadius: CGFloat, paperWidth: CGFloat = 1.5,
+                    paperShadow: CGFloat = 0) {
+        cornerRadius = palette.isDark ? darkRadius : 0
+        borderWidth = palette.isDark ? 1 : paperWidth
+        shadowOffset = palette.isDark ? 0 : paperShadow
     }
 
     private func drawIcon(_ kind: IconKind, in rect: CGRect, color: NSColor, ctx: CGContext) {
@@ -168,6 +182,18 @@ final class StyledPillButton: NSControl {
             ctx.addArc(center: CGPoint(x: cx, y: rect.maxY - 2.0), radius: 1.1,
                        startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.fillPath()
+        case .music:
+            ctx.setLineWidth(1.5)
+            for (x, y) in [(cx - 2.2, cy + 4), (cx + 4.8, cy + 2.5)] {
+                ctx.fillEllipse(in: CGRect(x:x-3.9,y:y-1.6,width:4.6,height:3.5))
+                ctx.move(to: CGPoint(x:x,y:y))
+                ctx.addLine(to: CGPoint(x:x,y:y-8))
+                ctx.strokePath()
+            }
+            ctx.setLineWidth(2.3)
+            ctx.move(to: CGPoint(x:cx-2.2,y:cy-3.3))
+            ctx.addLine(to: CGPoint(x:cx+4.8,y:cy-4.8))
+            ctx.strokePath()
         case .gear:
             ctx.setLineWidth(1.3)
             ctx.strokeEllipse(in: CGRect(x: cx - 2.1, y: cy - 2.1, width: 4.2, height: 4.2))
@@ -222,6 +248,7 @@ final class CompactToggleSwitch: NSControl {
     var offColor: NSColor = .hex(0x33302A) { didSet { needsDisplay = true } }
     var knobOnColor: NSColor = .hex(0x161513) { didSet { needsDisplay = true } }
     var knobOffColor: NSColor = .hex(0x968F82) { didSet { needsDisplay = true } }
+    var trackBorder: NSColor? { didSet { needsDisplay = true } }
     var onToggle: ((Bool) -> Void)?
 
     override var isFlipped: Bool { true }
@@ -238,8 +265,16 @@ final class CompactToggleSwitch: NSControl {
         (isOn ? onColor : offColor).setFill()
         NSBezierPath(roundedRect: trackRect, xRadius: 8, yRadius: 8).fill()
 
-        let knobX: CGFloat = isOn ? trackRect.maxX - 14 : trackRect.minX + 2
-        let knobRect = CGRect(x: knobX, y: trackRect.minY + 2, width: 12, height: 12)
+        if let trackBorder {
+            let border = NSBezierPath(roundedRect: trackRect.insetBy(dx: 0.75, dy: 0.75), xRadius: 7, yRadius: 7)
+            trackBorder.setStroke()
+            border.lineWidth = 1.5
+            border.stroke()
+        }
+        let knobSize: CGFloat = trackBorder == nil ? 12 : 9
+        let knobInset: CGFloat = trackBorder == nil ? 2 : 3.5
+        let knobX = isOn ? trackRect.maxX - knobSize - knobInset : trackRect.minX + knobInset
+        let knobRect = CGRect(x: knobX, y: trackRect.midY - knobSize / 2, width: knobSize, height: knobSize)
         (isOn ? knobOnColor : knobOffColor).setFill()
         NSBezierPath(ovalIn: knobRect).fill()
     }
@@ -315,4 +350,26 @@ final class ClearActionButton: NSButton {
     override func resetCursorRects() {
         if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
     }
+}
+
+extension StyledPillButton {
+    func style(_ theme: AppTheme, primary: Bool = false, size: CGFloat = 10) {
+        let p = theme.palette
+        font = .systemFont(ofSize: size, weight: .semibold)
+        bgColor = primary ? p.focusAccent : p.cardBG
+        textColor = primary ? p.focusButtonText : p.primaryText
+        borderColor = primary ? p.focusAccentBorder : p.border
+        hoverBGColor = primary ? p.focusAccentDeep : p.cardHoverBG
+        useOutline(p, darkRadius: 6, paperWidth: 1.3, paperShadow: primary ? 1 : 0)
+    }
+}
+
+func drawPanelLabel(_ text: String, in rect: CGRect, color: NSColor, size: CGFloat = 11,
+                   weight: NSFont.Weight = .medium, center: Bool = false) {
+    let style = NSMutableParagraphStyle()
+    style.alignment = center ? .center : .left
+    style.lineBreakMode = .byTruncatingTail
+    let font = NSFont.systemFont(ofSize: size, weight: weight)
+    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: style]
+    (text as NSString).draw(in: rect, withAttributes: attrs)
 }

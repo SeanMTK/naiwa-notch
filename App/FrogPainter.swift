@@ -13,6 +13,7 @@ final class FrogPainter {
                                     bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     private let sprite: CGImage
+    var darkHardware = false
     private let dumbbell: CGImage
     private let armMask: CGPath
     private let legMask: CGPath
@@ -55,6 +56,59 @@ final class FrogPainter {
             ctx.setShouldAntialias(false)
             ctx.setLineCap(.round)
         }
+    }
+
+    func drawCelebration(_ pose: FocusCelebrationState, in layout: StudyRoomLayout) {
+        let hop = pose.transition
+        guard hop.active > 0 else { return }
+        ink.clear(Self.surface)
+        ink.saveGState()
+        ink.setAlpha(hop.active)
+        ink.beginTransparencyLayer(auxiliaryInfo: nil)
+        if pose.dancing {
+            let h = pose.head
+            for side: CGFloat in [-1, 1] {
+                let limb = pose.leg(side)
+                drawLimb(in: ink, root: limb.root, angle: limb.angle, reflected: side < 0, arm: false, depth: 0)
+            }
+            drawTorso(in: ink, head: h, hip: pose.hip, d: 0, bellyAlpha: 1)
+            for side: CGFloat in [-1, 1] {
+                let arm = pose.arm(side)
+                drawLimb(in: ink, root: arm.root, angle: arm.angle, reflected: side < 0, arm: true, depth: 0)
+                let x = h.x + 23 * side
+                oval(in: ink, x, h.y - 17, 15, 15, 0x819c39)
+                oval(in: ink, x, h.y - 17, 8, 9, 0x302012)
+                oval(in: ink, x - 2, h.y - 20, 2.6, 2.6, 0xfff7d7)
+                oval(in: ink, x + 6 * side, h.y + 5, 8, 4, 0xf47851, alpha: 0.68 * pose.smile)
+            }
+            let width = 7 + 15 * pose.smile
+            let y = h.y + 7 - 5 * pose.smile
+            let mouth = CGMutablePath()
+            mouth.move(to: CGPoint(x: h.x - width, y: y))
+            mouth.addQuadCurve(to: CGPoint(x: h.x + width, y: y), control: CGPoint(x: h.x, y: y + 4))
+            mouth.addQuadCurve(to: CGPoint(x: h.x - width, y: y),
+                               control: CGPoint(x: h.x, y: y + 5 + (28 + 7 * pose.opening) * pose.smile))
+            ink.saveGState()
+            ink.addPath(mouth)
+            ink.clip()
+            color(in: ink, 0x512413)
+            ink.fill(mouth.boundingBox)
+            oval(in: ink, h.x, y + 19, 13, 7, 0xfa8670)
+            ink.restoreGState()
+        } else {
+            drawFrog(hop)
+        }
+        ink.endTransparencyLayer()
+        ink.restoreGState()
+        guard let frame = ink.makeImage() else { return }
+        let travel = hop.grounded
+        let offset = (layout.walkway.midX - layout.right.minX - 384 * layout.scale) * travel
+        let rect = layout.roomRect(Self.surface).offsetBy(dx: offset, dy: -120 * travel * (1 - travel) * layout.scale)
+        let shadow = layout.roomRect(CGRect(x: hop.hip.x - 60, y: 276, width: 120, height: 16)).offsetBy(dx: offset, dy: 0)
+        NSColor.hex(0x472719, alpha: 0.24 * travel * (1 - 0.55 * pose.lift)).setFill()
+        NSBezierPath(ovalIn: shadow.insetBy(dx: 5 * pose.lift, dy: 0)).fill()
+        NSImage(cgImage: frame, size: Self.surface.size).draw(in: rect, from: .zero, operation: .sourceOver,
+            fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
     }
 
     // MARK: - WaterBreak Rendering (Preserved)
@@ -383,6 +437,11 @@ final class FrogPainter {
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.rotate(by: angle)
+        if darkHardware {
+            MilanoRoom.weight(in: ctx)
+            ctx.restoreGState()
+            return
+        }
         ctx.translateBy(x: -rect.width / 2, y: rect.height / 2)
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(dumbbell, in: CGRect(origin: .zero, size: rect.size))

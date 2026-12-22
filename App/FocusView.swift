@@ -5,6 +5,7 @@ final class FocusView: FlippedView {
     var onEditingChanged: ((Bool) -> Void)?
     var onCompleteLinkedTodo: ((UUID) -> Void)?
 
+    var timerText: String { timer.formattedDisplayTime }
     private let timer: FocusTimer
     private let todoStore: TodoStore
     private let frogImage: NSImage
@@ -121,6 +122,7 @@ final class FocusView: FlippedView {
         if !state.isActive { resetConfirmCancel() }
         if state.isActive && isEditingMinutes { cancelMinutesInput() }
 
+        dialView.isShortBreak = timer.isShortBreak
         dialView.update(
             theme: theme,
             state: state,
@@ -139,6 +141,12 @@ final class FocusView: FlippedView {
         plusButton.bgColor = p.cardBG
         plusButton.borderColor = p.border
         plusButton.textColor = p.secondaryText
+        for button in [minusButton, plusButton] {
+            button.borderWidth = p.isDark ? 1 : 1.5
+        }
+        bindTodoButton.useOutline(p, darkRadius: 9)
+        primaryButton.useOutline(p, darkRadius: 10, paperWidth: 2, paperShadow: 2)
+        secondaryButton.useOutline(p, darkRadius: 10)
 
         minutesInput.textColor = p.primaryText
 
@@ -146,9 +154,10 @@ final class FocusView: FlippedView {
             let mins = FocusTimer.presets[idx]
             let isSelected = timer.targetMinutes == mins
             btn.isHidden = !showSetupControls
-            btn.bgColor = isSelected ? p.focusAccentSoft : p.cardBG
+            btn.bgColor = isSelected ? (p.isDark ? p.focusAccentSoft : p.focusAccent) : p.cardBG
             btn.borderColor = isSelected ? p.focusAccentBorder : p.border
-            btn.textColor = isSelected ? (p.isDark ? p.focusAccent : .hex(0x8F640F)) : p.secondaryText
+            btn.textColor = isSelected && p.isDark ? p.focusAccent : p.primaryText
+            btn.useOutline(p, darkRadius: 8, paperWidth: 0)
         }
 
         // Bind-to-todo row
@@ -162,7 +171,7 @@ final class FocusView: FlippedView {
                 bindTodoButton.textColor = p.primaryText
                 bindTodoButton.dotColor = p.focusAccent
             } else {
-                bindTodoButton.titleText = state.isOvertime ? "心流正计时中，随时手动结束" : "专注进行中 · 保持沉浸"
+                bindTodoButton.titleText = timer.isShortBreak ? "短休中 · 不计入专注时长" : state.isOvertime ? "心流正计时中，随时手动结束" : "专注进行中 · 保持沉浸"
                 bindTodoButton.bgColor = p.cardBG
                 bindTodoButton.borderColor = p.border
                 bindTodoButton.textColor = p.secondaryText
@@ -207,7 +216,7 @@ final class FocusView: FlippedView {
             primaryButton.bgColor = p.focusAccentSoft
             primaryButton.hoverBGColor = nil
             primaryButton.borderColor = p.focusAccentBorder
-            primaryButton.textColor = p.isDark ? p.focusAccent : .hex(0x8F640F)
+            primaryButton.textColor = p.isDark ? p.focusAccent : p.primaryText
 
             secondaryButton.isHidden = false
             secondaryButton.iconKind = .none
@@ -251,13 +260,15 @@ final class FocusView: FlippedView {
             secondaryButton.borderColor = p.border
             secondaryButton.textColor = p.primaryText
         }
+        if !p.isDark { primaryButton.borderColor = p.border }
 
-        overtimeSwitch.isHidden = !state.isActive
+        overtimeSwitch.isHidden = !state.isActive || timer.isShortBreak
         overtimeSwitch.isOn = timer.allowOvertimeFlow
         overtimeSwitch.onColor = p.focusAccent
-        overtimeSwitch.offColor = p.isDark ? .hex(0x34312B) : .hex(0xD8CEBC)
+        overtimeSwitch.offColor = p.isDark ? .hex(0x34312B) : p.inputBG
         overtimeSwitch.knobOnColor = p.focusButtonText
-        overtimeSwitch.knobOffColor = p.secondaryText
+        overtimeSwitch.knobOffColor = p.isDark ? p.secondaryText : p.primaryText
+        overtimeSwitch.trackBorder = p.isDark ? nil : p.border
 
         needsLayout = true
         needsDisplay = true
@@ -297,10 +308,11 @@ final class FocusView: FlippedView {
         minutesInput.frame = CGRect(x: dialView.frame.midX - 42, y: dialView.frame.midY - 15, width: 84, height: 28)
 
         let r = rightColumnRect
-        let presetGap: CGFloat = 7
+        let presetGap: CGFloat = theme.palette.isDark ? 7 : 1
+        let setupY = r.minY + (theme.palette.isDark ? 0 : 9)
         let presetW = floor((r.width - presetGap * 3) / 4)
         for (idx, btn) in presetButtons.enumerated() {
-            btn.frame = CGRect(x: r.minX + CGFloat(idx) * (presetW + presetGap), y: r.minY + 4, width: presetW, height: 28)
+            btn.frame = CGRect(x: r.minX + CGFloat(idx) * (presetW + presetGap), y: setupY + 4, width: presetW, height: 28)
         }
 
         if timer.state.isActive {
@@ -318,18 +330,32 @@ final class FocusView: FlippedView {
             primaryButton.frame = CGRect(x: r.minX, y: r.minY + 62, width: primW, height: 35)
             secondaryButton.frame = CGRect(x: primaryButton.frame.maxX + btnGap, y: r.minY + 62, width: secW, height: 35)
         } else {
-            bindTodoButton.frame = CGRect(x: r.minX, y: r.minY + 42, width: r.width, height: 31)
-            primaryButton.frame = CGRect(x: r.minX, y: r.minY + 83, width: r.width, height: 35)
+            bindTodoButton.frame = CGRect(x: r.minX, y: setupY + 42, width: r.width, height: 31)
+            primaryButton.frame = CGRect(x: r.minX, y: setupY + 83, width: r.width, height: 35)
         }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let p = theme.palette
-        p.canvasBG.setFill()
-        bounds.fill()
+        if p.isDark {
+            p.canvasBG.setFill()
+            bounds.fill()
+        } else {
+            PaperAppearance.draw(in: bounds)
+        }
 
         let left = dialColumnRect
         let r = rightColumnRect
+
+        if !p.isDark {
+            p.border.setFill()
+            let dividerX = (left.maxX + r.minX) / 2
+            CGRect(x: dividerX - 1, y: r.minY, width: 2, height: r.height).fill()
+            if !timer.state.isActive, !isCompletedState,
+               let first = presetButtons.first, let last = presetButtons.last {
+                first.frame.union(last.frame).insetBy(dx: -2, dy: -2).fill()
+            }
+        }
 
         // Dial footer caption
         let footText: String
@@ -353,13 +379,14 @@ final class FocusView: FlippedView {
                                     withAttributes: footAttrs)
 
         // Running state: overtime flow toggle row card
-        if timer.state.isActive {
+        if timer.state.isActive && !timer.isShortBreak {
             let rowRect = CGRect(x: r.minX, y: r.minY + 88, width: r.width, height: 31)
-            let path = NSBezierPath(roundedRect: rowRect, xRadius: 8, yRadius: 8)
+            let radius: CGFloat = p.isDark ? 8 : 0
+            let path = NSBezierPath(roundedRect: rowRect, xRadius: radius, yRadius: radius)
             p.cardBG.setFill()
             path.fill()
             p.border.setStroke()
-            path.lineWidth = 1
+            path.lineWidth = p.isDark ? 1 : 1.5
             path.stroke()
 
             let labelAttrs: [NSAttributedString.Key: Any] = [
@@ -373,47 +400,42 @@ final class FocusView: FlippedView {
         // Completed state card header
         if case .completed(let dur, _, let title) = timer.state {
             let cardRect = CGRect(x: r.minX, y: r.minY + 4, width: r.width, height: 48)
-            let path = NSBezierPath(roundedRect: cardRect, xRadius: 10, yRadius: 10)
+            let radius: CGFloat = p.isDark ? 10 : 0
+            let path = NSBezierPath(roundedRect: cardRect, xRadius: radius, yRadius: radius)
             p.focusAccentSoft.setFill()
             path.fill()
             p.focusAccentBorder.setStroke()
-            path.lineWidth = 1
+            path.lineWidth = p.isDark ? 1 : 1.5
             path.stroke()
 
             let mainAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 12, weight: .bold),
                 .foregroundColor: p.primaryText
             ]
-            let subAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .regular),
-                .foregroundColor: p.secondaryText
-            ]
             let mins = max(1, Int(round(dur / 60)))
             ("✦ 专注完成！共 \(mins) 分钟" as NSString).draw(at: CGPoint(x: cardRect.minX + 11, y: cardRect.minY + 7),
                                                        withAttributes: mainAttrs)
             let sub = title.map { "关联待办：\($0)" } ?? "奶蛙已经在小屋里为你庆祝啦"
-            (sub as NSString).draw(at: CGPoint(x: cardRect.minX + 11, y: cardRect.minY + 26),
-                                   withAttributes: subAttrs)
+            drawPanelLabel(sub, in: CGRect(x: cardRect.minX + 11, y: cardRect.minY + 24,
+                                           width: cardRect.width - 22, height: 18),
+                           color: p.secondaryText, size: 10.5, weight: .regular)
         }
 
         // Bottom frog & today's stats strip
-        let footY = r.maxY - 19
-        if let ctx = NSGraphicsContext.current {
-            ctx.saveGraphicsState()
-            ctx.imageInterpolation = .none
+        let footY = !p.isDark && timer.state == .idle ? primaryButton.frame.maxY + 10 : r.maxY - 19
+        if p.isDark {
             frogImage.draw(in: CGRect(x: r.minX, y: footY, width: 15, height: 15), from: .zero,
                            operation: .sourceOver, fraction: 1, respectFlipped: true,
                            hints: [.interpolation: NSImageInterpolation.none])
-            ctx.restoreGraphicsState()
+            let hookText = timer.state.isActive ? "刘海持续计时" : "完成后奶蛙庆祝"
+            let hookAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10.2, weight: .regular),
+                .foregroundColor: p.secondaryText
+            ]
+            (hookText as NSString).draw(at: CGPoint(x: r.minX + 20, y: footY + 1), withAttributes: hookAttrs)
         }
-        let hookText = timer.state.isActive ? "收起后在刘海右侧持续计时" : "完成后自动回小屋互动 · 预留"
-        let hookAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.2, weight: .regular),
-            .foregroundColor: p.secondaryText
-        ]
-        (hookText as NSString).draw(at: CGPoint(x: r.minX + 20, y: footY + 1), withAttributes: hookAttrs)
 
-        let statsText = "今日 \(timer.todayFocusMinutes) 分钟 · \(timer.todayCompletedSessions) 次"
+        let statsText = "今日专注 \(timer.todayFocusMinutes) 分钟 · \(timer.todayCompletedSessions) 次"
         let statsAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium),
             .foregroundColor: p.mutedText
@@ -533,6 +555,7 @@ private final class FocusDialView: FlippedView {
     private var timeText: String = "25:00"
     private var remainingFraction: CGFloat = 25.0 / 60.0
     private var isEditing = false
+    var isShortBreak = false
     private var draggingRing = false
     private var lastDragAngle: CGFloat = 0
     private var fractionalMinutes: CGFloat = 30
@@ -625,16 +648,25 @@ private final class FocusDialView: FlippedView {
         let p = theme.palette
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let radius = min(bounds.width, bounds.height) / 2 - 11
+        guard radius > 9 else { return }
+        let ringWidth: CGFloat = p.isDark ? 5.2 : 7
+        func circle(_ radius: CGFloat) -> CGRect {
+            CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+        }
 
         // Outer track ring
         cg.saveGState()
-        cg.setLineWidth(5.2)
+        if !p.isDark {
+            cg.setFillColor(p.inputBG.cgColor)
+            cg.fillEllipse(in: circle(radius + ringWidth / 2))
+        }
+        cg.setLineWidth(ringWidth)
         cg.setStrokeColor(p.dialTrack.cgColor)
         cg.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
         cg.strokePath()
 
         // Inner subtle tick circle when idle
-        if !state.isActive {
+        if !state.isActive && p.isDark {
             cg.setLineWidth(1.2)
             cg.setLineDash(phase: 0, lengths: [1.5, 6.2])
             cg.setStrokeColor(p.dialTick.cgColor)
@@ -667,11 +699,17 @@ private final class FocusDialView: FlippedView {
         } else {
             arcColor = p.focusAccent
         }
-        cg.setLineWidth(5.2)
+        cg.setLineWidth(ringWidth)
         cg.setLineCap(.round)
         cg.setStrokeColor(arcColor.cgColor)
         cg.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
         cg.strokePath()
+        if !p.isDark {
+            cg.setStrokeColor(p.border.cgColor)
+            cg.setLineWidth(1.5)
+            cg.strokeEllipse(in: circle(radius + ringWidth / 2))
+            cg.strokeEllipse(in: circle(radius - ringWidth / 2))
+        }
 
         // Draggable handle dot in idle setup state
         if !state.isActive {
@@ -680,8 +718,8 @@ private final class FocusDialView: FlippedView {
             let knobRect = CGRect(x: knobX - 5, y: knobY - 5, width: 10, height: 10)
             cg.setFillColor(p.focusAccent.cgColor)
             cg.fillEllipse(in: knobRect)
-            cg.setStrokeColor(p.canvasBG.cgColor)
-            cg.setLineWidth(2)
+            cg.setStrokeColor((p.isDark ? p.canvasBG : p.border).cgColor)
+            cg.setLineWidth(p.isDark ? 2 : 1.5)
             cg.strokeEllipse(in: knobRect)
         }
         cg.restoreGState()
@@ -689,9 +727,9 @@ private final class FocusDialView: FlippedView {
         guard !isEditing else { return }
 
         // Center digital countdown
-        let fontSize: CGFloat = timeText.count > 5 ? 23 : 27
+        let fontSize: CGFloat = timeText.count > 5 ? 23 : (p.isDark ? 27 : 32)
         let timeAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: p.isDark ? .semibold : .bold),
             .foregroundColor: p.primaryText
         ]
         let tSize = (timeText as NSString).size(withAttributes: timeAttrs)
@@ -706,20 +744,20 @@ private final class FocusDialView: FlippedView {
             subText = "点击数字直输"
             subColor = p.mutedText
         case .running:
-            subText = "● 专注中"
-            subColor = p.isDark ? p.focusAccent : .hex(0xA67414)
+            subText = isShortBreak ? "● 短休中" : "● 专注中"
+            subColor = p.isDark ? p.focusAccent : p.primaryText
         case .paused:
             subText = "已暂停"
             subColor = p.secondaryText
         case .overtimeRunning:
             subText = "● 心流超时"
-            subColor = p.todoAccent
+            subColor = p.isDark ? p.todoAccent : p.primaryText
         case .overtimePaused:
             subText = "心流已暂停"
             subColor = p.secondaryText
         case .completed:
             subText = "✦ 已完成"
-            subColor = p.isDark ? p.focusAccent : .hex(0xA67414)
+            subColor = p.isDark ? p.focusAccent : p.primaryText
         }
         let subAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9.8, weight: .medium),

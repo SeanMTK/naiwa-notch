@@ -4,7 +4,7 @@ import AppKit
 struct RoomDecor {
     private let image: NSImage
 
-    private init(_ pixels: String) {
+    private init(_ pixels: String, colors: [Character: Int] = [:]) {
         let rows = pixels.split(separator: "\n")
         let width = rows[0].count
         precondition(rows.allSatisfy { $0.count == width })
@@ -16,7 +16,7 @@ struct RoomDecor {
         for (y, row) in rows.enumerated() {
             for (x, pixel) in row.enumerated() {
                 let offset = y * bitmap.bytesPerRow + 4 * x
-                let rgb = Self.palette[pixel] ?? 0
+                let rgb = colors[pixel] ?? Self.palette[pixel] ?? 0
                 bytes[offset] = UInt8(rgb >> 16)
                 bytes[offset + 1] = UInt8((rgb >> 8) & 255)
                 bytes[offset + 2] = UInt8(rgb & 255)
@@ -32,28 +32,28 @@ struct RoomDecor {
     ..#WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW#..
     ..#WooooooooooooooooooooooooooooooooooooooooooooD#..
     ..#WoDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDod#..
-    ..#WoDssssssssssssssssssDWodssssssssssssssssssDod#..
-    ..#WoDssssssssssssssssssDWodssssssssssssssssssDod#..
-    ..#WoDssssssssssssssssssDWodssssssssssssssssssDod#..
-    ..#WoDsssssssCCCCsssssssDWodssssssssssssssssssDod#..
-    ..#WoDsssssCCCCCCCCsssssDWodsssssssssssCCCcsssDod#..
-    ..#WoDsssssCCCCCCCCCcsssDWodsssssssssCCCCCCCcsDod#..
-    ..#WoDssCCCCCCCCCCCCCCssDWodssssssssCCCCCCCCCCDod#..
-    ..#WoDCCCCCCCCCCCCCCCCccDWodssssssCCCCCCCCCCCCDod#..
-    ..#WoDccccccccccccccccccDWodssssccccccccccccccDod#..
-    ..#WoDaaaaaaaaaaaaaaaaaaDWodaaaaaaaaaaaaaaaaaaDod#..
-    ..#WoDaaaaaaaaaaaaaaaaaaDWodaaaaaaaaaaaaaaaaaaDod#..
-    ..#WoDaaaaaaaaaaaaaaaaaaDWodaaaaaaaaaaaaaaaaaaDod#..
-    ..#WoDaaaaaaaahhhhaaaaaaDWodaaaaaaaaaaaaaaaahhDod#..
-    ..#WoDaaaaaahhhhhhhhaaaaDWodaaaaaaahhhhaaahhhhDod#..
-    ..#WoDhhhahhhhhhhhhhhhaaDWodaaaaahhhhhhhhhhhhhDod#..
-    ..#WoDhhhhhhhhhhhhhhhhhhDWodhhhhhhhhhhhhhhhhhhDod#..
-    ..#WoDhhhhhhhhhhhhhhhhhhDWodhhhhhhhhhhhhhhhhhhDod#..
-    ..#WoDhhggghhhhhhhgggghhDWodhhhhhhhhhhggghhhhhDod#..
-    ..#WoDggggggghhgggggggggDWodhhggghhhgggggggghhDod#..
-    ..#WoDggggggggggggggggggDWodggggggggggggggggggDod#..
-    ..#WoDttttggggggggtttgggDWodgggggggggggggtttttDod#..
-    ..#WoDttttttgggtttttttttDWodtttttgggggttttttttDod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
+    ..#WoD..................DWod..................Dod#..
     ..#WoDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDod#..
     ..#WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWod#..
     .##################################################.
@@ -61,7 +61,7 @@ struct RoomDecor {
     #oooooooooooooooooooooooooooooooooooooooooooooooooo#
     .DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD.
     ...~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~...
-    """)
+    """, colors: ["#": 0x252522, "D": 0x514F49, "d": 0x77746C, "o": 0xE6E0D3, "W": 0xFFFCF3, "~": 0xA3A097])
 
     static let shelf = RoomDecor("""
     ....................................tt..............

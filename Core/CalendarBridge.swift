@@ -4,6 +4,7 @@ import Foundation
 
 struct CalendarEventItem: Identifiable, Equatable {
     let id: String
+    let calendarItemIdentifier: String
     let title: String
     let startDate: Date
     let endDate: Date
@@ -11,6 +12,18 @@ struct CalendarEventItem: Identifiable, Equatable {
     let calendarTitle: String
     let calendarColor: NSColor
     let calendarIdentifier: String
+
+    // Calendar.app uses the local item ID and occurrence start, not the list's composite ID.
+    var calendarURL: URL? {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        guard !calendarItemIdentifier.isEmpty,
+              let identifier = calendarItemIdentifier.addingPercentEncoding(withAllowedCharacters: allowed)
+        else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withYear, .withMonth, .withDay, .withTime, .withTimeZone]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return URL(string: "ical://ekevent/\(formatter.string(from: startDate))/\(identifier)?method=show&options=more")
+    }
 
     var relativeDayBadge: (text: String, style: DayStyle) {
         let cal = Calendar.current
@@ -64,9 +77,11 @@ final class CalendarBridge {
     private let store = EKEventStore()
     private let defaults: UserDefaults
     private var observer: NSObjectProtocol?
+    private var dayObserver: NSObjectProtocol?
 
     private(set) var authState: CalendarAuthState = .notDetermined
     private(set) var upcomingEvents: [CalendarEventItem] = []
+    private(set) var reminderEvents: [CalendarEventItem] = []
     private(set) var writableCalendars: [WritableCalendarOption] = []
 
     var preferredCalendarID: String? {
@@ -89,10 +104,16 @@ final class CalendarBridge {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadEvents() }
         }
+        dayObserver = NotificationCenter.default.addObserver(
+            forName: .NSCalendarDayChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAuthorizationAndEvents() }
+        }
     }
 
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let dayObserver { NotificationCenter.default.removeObserver(dayObserver) }
     }
 
     var selectedWritableCalendar: WritableCalendarOption? {
@@ -139,6 +160,7 @@ final class CalendarBridge {
             reloadEvents()
         } else {
             upcomingEvents = []
+            reminderEvents = []
             writableCalendars = []
             onChange?()
         }
@@ -158,16 +180,21 @@ final class CalendarBridge {
         }
     }
 
+    static func canRemind(type: EKCalendarType, writable: Bool, subscribed: Bool) -> Bool {
+        writable && !subscribed && type != .subscription && type != .birthday
+    }
+
     func reloadEvents() {
         guard authState == .authorized else {
             upcomingEvents = []
+            reminderEvents = []
             writableCalendars = []
             onChange?()
             return
         }
         let calendars = store.calendars(for: .event)
         writableCalendars = calendars
-            .filter(\.allowsContentModifications)
+            .filter { Self.canRemind(type: $0.type, writable: $0.allowsContentModifications, subscribed: $0.isSubscribed) }
             .map { cal in
                 WritableCalendarOption(
                     identifier: cal.calendarIdentifier,
@@ -183,7 +210,7 @@ final class CalendarBridge {
         let events = store.events(matching: predicate)
             .filter { event in
                 if event.isAllDay {
-                    return Calendar.current.isDate(event.endDate, inSameDayAs: now) || event.endDate >= start
+                    return event.endDate > start
                 }
                 return event.endDate >= now
             }
@@ -193,9 +220,10 @@ final class CalendarBridge {
                 return (a.title ?? "") < (b.title ?? "")
             }
 
-        upcomingEvents = events.prefix(12).map { event in
+        func item(_ event: EKEvent) -> CalendarEventItem {
             CalendarEventItem(
                 id: "\(event.eventIdentifier ?? UUID().uuidString)_\(event.startDate.timeIntervalSince1970)",
+                calendarItemIdentifier: event.calendarItemIdentifier,
                 title: (event.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "未命名日程",
                 startDate: event.startDate,
                 endDate: event.endDate,
@@ -205,6 +233,13 @@ final class CalendarBridge {
                 calendarIdentifier: event.calendar.calendarIdentifier
             )
         }
+        upcomingEvents = events.prefix(12).map(item)
+        // The visible list is capped. Alarms must cover every eligible occurrence.
+        let eligible = Set(writableCalendars.map(\.identifier))
+        reminderEvents = events.filter {
+            eligible.contains($0.calendar.calendarIdentifier) && $0.status != .canceled &&
+                ($0.organizer?.isCurrentUser ?? true)
+        }.map(item)
         onChange?()
     }
 
@@ -248,9 +283,22 @@ final class CalendarBridge {
         reloadEvents()
     }
 
-    func openInCalendarApp(date: Date) {
-        if let url = URL(string: "calshow:\(date.timeIntervalSinceReferenceDate)") {
-            NSWorkspace.shared.open(url)
+    func openInCalendarApp(_ event: CalendarEventItem) {
+        let workspace = NSWorkspace.shared
+        guard let app = workspace.urlForApplication(withBundleIdentifier: "com.apple.iCal") else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.promptsUserIfNeeded = false
+        guard let url = event.calendarURL else {
+            workspace.openApplication(at: app, configuration: config)
+            return
+        }
+        workspace.open([url], withApplicationAt: app, configuration: config) { _, error in
+            guard error != nil else { return }
+            DispatchQueue.main.async {
+                let fallback = NSWorkspace.OpenConfiguration()
+                fallback.promptsUserIfNeeded = false
+                NSWorkspace.shared.openApplication(at: app, configuration: fallback)
+            }
         }
     }
 

@@ -51,6 +51,17 @@ final class ReminderManager {
     private var nextFireUptime: [ReminderKind: TimeInterval] = [:]
     private var tickTimer: Timer?
 
+    private(set) var sleeping = false
+
+    func setSleeping(_ value: Bool) {
+        guard value != sleeping else { return }
+        sleeping = value
+        nextFireUptime.removeAll()
+        if !sleeping { scheduleAllEnabled() }
+        syncTickTimer()
+        onChange?()
+    }
+
     var onChange: (() -> Void)?
     var onReminderTriggered: ((ReminderKind) -> Void)?
 
@@ -70,7 +81,7 @@ final class ReminderManager {
     }
 
     func remainingSeconds(for kind: ReminderKind) -> TimeInterval? {
-        guard config(for: kind).isEnabled, let target = nextFireUptime[kind] else { return nil }
+        guard !sleeping, config(for: kind).isEnabled, let target = nextFireUptime[kind] else { return nil }
         return max(0, target - ProcessInfo.processInfo.systemUptime)
     }
 
@@ -87,6 +98,7 @@ final class ReminderManager {
     }
 
     func nextFireClockText(for kind: ReminderKind) -> String? {
+        if sleeping { return "奶蛙睡觉中 · 起床后重新计时" }
         guard let rem = remainingSeconds(for: kind) else { return nil }
         let fireDate = Date().addingTimeInterval(rem)
         let fmt = DateFormatter()
@@ -155,7 +167,7 @@ final class ReminderManager {
     }
 
     private func syncTickTimer() {
-        if hasAnyEnabled {
+        if hasAnyEnabled && !sleeping {
             if tickTimer == nil {
                 let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.tick() }

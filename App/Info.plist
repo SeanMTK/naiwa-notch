@@ -4,6 +4,8 @@
 <dict>
     <key>CFBundleExecutable</key>
     <string>Naifrog</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>local.naifrog.room</string>
     <key>CFBundleName</key>
@@ -20,6 +22,8 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>奶蛙通过“音乐”获取当前歌曲与封面，并在你点击时控制播放、切歌、进度、随机和循环。</string>
     <key>NSCalendarsUsageDescription</key>
     <string>奶蛙需要访问你的 Mac 系统日历，以便在待办界面展示最近日程，并支持直接新建事件同步到系统日历。</string>
     <key>NSCalendarsFullAccessUsageDescription</key>

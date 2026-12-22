@@ -5,6 +5,7 @@ enum NotchPage: Equatable {
     case focus
     case todo
     case reminders
+    case music
     case settings
 }
 
@@ -32,7 +33,7 @@ enum AppTheme: String, CaseIterable {
         if let raw = defaults.string(forKey: storageKey), let theme = AppTheme(rawValue: raw) {
             return theme
         }
-        return .darkNotch
+        return .cozyRoom
     }
 
     func save(to defaults: UserDefaults = .standard) {
@@ -118,39 +119,67 @@ struct ThemePalette {
 
     static let cozyRoom = ThemePalette(
         isDark: false,
-        topBarBG: .hex(0x84A99D),
-        topBarDivider: .hex(0x634836, alpha: 0.15),
-        canvasBG: .hex(0xF7F2E7),
-        cardBG: .hex(0xEFE9DC),
-        cardHoverBG: .hex(0xE8E0D0),
-        inputBG: .hex(0xFFFDF8),
-        border: .hex(0xDFD5C3),
-        divider: .hex(0xDDD3C1),
-        primaryText: .hex(0x3E3026),
-        secondaryText: .hex(0x7A6959),
-        mutedText: .hex(0x9D8D7D),
-        focusAccent: .hex(0xE5B33B),
-        focusAccentDeep: .hex(0xD39F28),
-        focusAccentSoft: .hex(0xFCF3D9),
-        focusAccentBorder: .hex(0xE0B13B),
-        focusButtonText: .hex(0x36250B),
-        dialTrack: .hex(0xE5DCCB),
-        dialTick: .hex(0xD9CEBA),
-        todoAccent: .hex(0x6B9A8A),
-        todoAccentSoft: .hex(0xDFECE7),
-        todoAccentBorder: .hex(0x79A696),
-        checkMarkColor: .hex(0xFFFDF8),
-        topBarButtonBG: .hex(0xF7F2E7, alpha: 0.24),
-        topBarButtonBorder: .hex(0xFFFCF4, alpha: 0.32),
-        topBarButtonText: .hex(0xFFFDF8),
-        topBarActiveFocusBG: .hex(0xFFF9E8),
-        topBarActiveFocusBorder: .hex(0xE0B13B),
-        topBarActiveFocusText: .hex(0x9A6E10),
-        topBarActiveTodoBG: .hex(0xFAF6EC),
-        topBarActiveTodoBorder: .hex(0x5C8678),
-        topBarActiveTodoText: .hex(0x376152),
-        dangerText: .hex(0xC25646)
+        topBarBG: PaperAppearance.background,
+        topBarDivider: .hex(0xD9D1C3),
+        canvasBG: PaperAppearance.background,
+        cardBG: PaperAppearance.surface,
+        cardHoverBG: .hex(0xF0EBDF),
+        inputBG: PaperAppearance.surface,
+        border: PaperAppearance.ink,
+        divider: .hex(0xD9D1C3),
+        primaryText: PaperAppearance.ink,
+        secondaryText: .hex(0x514A3E),
+        mutedText: .hex(0x6E675B),
+        focusAccent: PaperAppearance.yellow,
+        focusAccentDeep: .hex(0xEDC349),
+        focusAccentSoft: .hex(0xFFF4C8),
+        focusAccentBorder: PaperAppearance.ink,
+        focusButtonText: PaperAppearance.ink,
+        dialTrack: PaperAppearance.alternateFloor,
+        dialTick: .hex(0xD9D1C3),
+        todoAccent: PaperAppearance.yellow,
+        todoAccentSoft: PaperAppearance.alternateFloor,
+        todoAccentBorder: PaperAppearance.ink,
+        checkMarkColor: PaperAppearance.ink,
+        topBarButtonBG: PaperAppearance.surface,
+        topBarButtonBorder: PaperAppearance.ink,
+        topBarButtonText: PaperAppearance.ink,
+        topBarActiveFocusBG: PaperAppearance.yellow,
+        topBarActiveFocusBorder: PaperAppearance.ink,
+        topBarActiveFocusText: PaperAppearance.ink,
+        topBarActiveTodoBG: PaperAppearance.yellow,
+        topBarActiveTodoBorder: PaperAppearance.ink,
+        topBarActiveTodoText: PaperAppearance.ink,
+        dangerText: .hex(0xA7342B)
     )
+}
+
+enum PaperAppearance {
+    static let background = NSColor.hex(0xFCFBF7)
+    static let surface = NSColor.hex(0xFFFEFA)
+    static let ink = NSColor.hex(0x211F1A)
+    static let yellow = NSColor.hex(0xF6D45F)
+    static let floor = NSColor.hex(0xDED3C2)
+    static let alternateFloor = NSColor.hex(0xE8DFD1)
+
+    static func draw(in rect: CGRect) {
+        guard !rect.isEmpty else { return }
+        background.setFill()
+        rect.fill()
+
+        let grid = NSBezierPath()
+        for x in stride(from: rect.minX + 5, to: rect.maxX, by: 11) {
+            grid.move(to: CGPoint(x: x, y: rect.minY))
+            grid.line(to: CGPoint(x: x, y: rect.maxY))
+        }
+        for y in stride(from: rect.minY + 4, to: rect.maxY, by: 11) {
+            grid.move(to: CGPoint(x: rect.minX, y: y))
+            grid.line(to: CGPoint(x: rect.maxX, y: y))
+        }
+        NSColor.hex(0x36322E, alpha: 0.07).setStroke()
+        grid.lineWidth = 0.5
+        grid.stroke()
+    }
 }
 
 extension NSColor {

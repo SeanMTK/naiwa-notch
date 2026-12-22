@@ -138,7 +138,7 @@ final class RemindersView: FlippedView {
         )
 
         let activeCfg = manager.config(for: selectedKind)
-        let accent = selectedKind.accentColor
+        let accent = p.isDark ? selectedKind.accentColor : p.focusAccent
 
         dialView.update(
             theme: theme,
@@ -151,23 +151,25 @@ final class RemindersView: FlippedView {
         for btn in [minusButton, plusButton] {
             btn.bgColor = p.cardBG
             btn.borderColor = p.border
-            btn.textColor = p.secondaryText
+            btn.textColor = p.isDark ? p.secondaryText : p.primaryText
+            btn.useOutline(p, darkRadius: 10)
         }
         minutesInput.textColor = p.primaryText
 
         for (idx, btn) in presetButtons.enumerated() {
             let mins = ReminderManager.presets[idx]
             let isMatch = activeCfg.intervalMinutes == mins
-            btn.bgColor = isMatch ? accent.withAlphaComponent(p.isDark ? 0.18 : 0.16) : p.cardBG
-            btn.borderColor = isMatch ? accent.withAlphaComponent(0.65) : p.border
-            btn.textColor = isMatch ? (p.isDark ? accent : accent.blended(withFraction: 0.35, of: .black) ?? accent) : p.secondaryText
+            btn.bgColor = isMatch ? (p.isDark ? accent.withAlphaComponent(0.18) : accent) : p.cardBG
+            btn.borderColor = isMatch && p.isDark ? accent.withAlphaComponent(0.65) : p.border
+            btn.textColor = p.isDark ? (isMatch ? accent : p.secondaryText) : p.primaryText
+            btn.useOutline(p, darkRadius: 7)
         }
 
-        previewButton.bgColor = accent.withAlphaComponent(p.isDark ? 0.18 : 0.16)
-        previewButton.borderColor = accent.withAlphaComponent(0.55)
-        previewButton.textColor = p.isDark ? accent : (accent.blended(withFraction: 0.38, of: .black) ?? accent)
+        previewButton.bgColor = p.isDark ? accent.withAlphaComponent(0.18) : accent
+        previewButton.borderColor = p.isDark ? accent.withAlphaComponent(0.55) : p.border
+        previewButton.textColor = p.isDark ? accent : p.focusButtonText
+        previewButton.useOutline(p, darkRadius: 7, paperWidth: 2, paperShadow: 2)
 
-        needsLayout = true
         needsDisplay = true
     }
 
@@ -188,15 +190,15 @@ final class RemindersView: FlippedView {
     override func layout() {
         super.layout()
         let l = leftColRect
-        let cardH: CGFloat = 62
-        let cardGap: CGFloat = 9
-        waterCard.frame = CGRect(x: l.minX, y: l.minY + 21, width: l.width, height: cardH)
+        let cardGap: CGFloat = 8
+        let cardH = floor((l.height - 50 - cardGap) / 2)
+        waterCard.frame = CGRect(x: l.minX, y: l.minY + 25, width: l.width, height: cardH)
         exerciseCard.frame = CGRect(x: l.minX, y: waterCard.frame.maxY + cardGap, width: l.width, height: cardH)
 
         let r = rightColRect
-        let dialSize: CGFloat = min(104, max(86, r.height - 76))
+        let dialSize = min(134, r.height - 50, max(86, r.width - 146))
         let dialX = r.minX + 26
-        let dialY = r.minY + 22
+        let dialY = floor(r.midY - dialSize / 2)
         dialView.frame = CGRect(x: dialX, y: dialY, width: dialSize, height: dialSize)
 
         let nudgeSize: CGFloat = 20
@@ -207,11 +209,11 @@ final class RemindersView: FlippedView {
 
         // Preset 2x2 grid to the right of the dial
         let gridX = plusButton.frame.maxX + 10
-        let gridW = max(72, r.maxX - gridX)
+        let gridW = r.maxX - gridX
         let pGap: CGFloat = 6
         let pW = floor((gridW - pGap) / 2)
-        let pH: CGFloat = 26
-        let gridY = dialView.frame.minY + 8
+        let pH = min(32, floor((dialSize - 16) / 3))
+        let gridY = floor(r.midY - (3 * pH + 16) / 2)
         for (idx, btn) in presetButtons.enumerated() {
             let col = idx % 2
             let row = idx / 2
@@ -220,30 +222,35 @@ final class RemindersView: FlippedView {
                                width: pW, height: pH)
         }
 
-        previewButton.frame = CGRect(x: gridX, y: gridY + (pH + pGap) * 2 + 4, width: gridW, height: 25)
+        previewButton.frame = CGRect(x: gridX, y: gridY + (pH + pGap) * 2 + 4, width: gridW, height: pH)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let p = theme.palette
-        p.canvasBG.setFill()
-        bounds.fill()
+        if p.isDark {
+            p.canvasBG.setFill()
+            bounds.fill()
+        } else {
+            PaperAppearance.draw(in: bounds)
+        }
 
         let l = leftColRect
         let r = rightColRect
 
         // Center divider
         let divX = l.maxX + (r.minX - l.maxX) / 2
-        p.divider.setFill()
-        CGRect(x: divX, y: l.minY + 4, width: 1, height: l.height - 8).fill()
+        (p.isDark ? p.divider : p.border).setFill()
+        let lineWidth: CGFloat = p.isDark ? 1 : 2
+        CGRect(x: divX - lineWidth / 2, y: l.minY + 4, width: lineWidth, height: l.height - 8).fill()
 
         let titleAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11.5, weight: .bold),
+            .font: NSFont.systemFont(ofSize: 12, weight: .bold),
             .foregroundColor: p.primaryText
         ]
         ("事件提醒" as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
 
         let activeCfg = manager.config(for: selectedKind)
-        let rightHead = "\(selectedKind.title) · 提醒间隔"
+        let rightHead = selectedKind == .water ? "喝水间隔" : "运动间隔"
         (rightHead as NSString).draw(at: CGPoint(x: r.minX + 2, y: r.minY + 1), withAttributes: titleAttrs)
 
         // Subtle note below cards on left
@@ -252,17 +259,17 @@ final class RemindersView: FlippedView {
             .foregroundColor: p.mutedText
         ]
         ("到点后自动展开小屋并播放奶蛙动作" as NSString).draw(
-            at: CGPoint(x: l.minX + 2, y: exerciseCard.frame.maxY + 11),
+            at: CGPoint(x: l.minX + 2, y: l.maxY - 15),
             withAttributes: tipAttrs
         )
 
         // Bottom status strip under dial on right
-        let statusY = dialView.frame.maxY + 10
+        let statusY = r.maxY - 15
         let statusText: String
         if activeCfg.isEnabled, let nextClock = manager.nextFireClockText(for: selectedKind) {
             statusText = "\(nextClock) · \(selectedKind.shortActionNote)"
         } else {
-            statusText = "拖动圆环或滚轮可逐分钟调间隔（1–240 分钟）"
+            statusText = "拖动圆环或滚动调节，范围 1–240 分钟"
         }
         let statusAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9.8, weight: .regular),
@@ -338,16 +345,17 @@ private final class ReminderKindCard: FlippedView {
         self.theme = theme
         let p = theme.palette
         toggleSwitch.isOn = config.isEnabled
-        toggleSwitch.onColor = kind.accentColor
-        toggleSwitch.offColor = p.isDark ? .hex(0x34312B) : .hex(0xD8CEBC)
-        toggleSwitch.knobOnColor = .hex(0xFFFDF8)
-        toggleSwitch.knobOffColor = p.secondaryText
+        toggleSwitch.onColor = p.isDark ? kind.accentColor : p.focusAccent
+        toggleSwitch.offColor = p.isDark ? .hex(0x34312B) : p.inputBG
+        toggleSwitch.knobOnColor = p.isDark ? .hex(0xFFFDF8) : p.focusButtonText
+        toggleSwitch.knobOffColor = p.isDark ? p.secondaryText : p.primaryText
+        toggleSwitch.trackBorder = p.isDark ? nil : p.border
         needsDisplay = true
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
+        guard tracking == nil else { return } // .inVisibleRect follows resizing and scrolling.
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -375,8 +383,15 @@ private final class ReminderKindCard: FlippedView {
         let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
         let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
 
-        if selected {
-            accent.withAlphaComponent(p.isDark ? 0.13 : 0.12).setFill()
+        if !p.isDark {
+            let card = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+            (selected ? p.focusAccentSoft : (hovered ? p.cardHoverBG : p.cardBG)).setFill()
+            card.fill()
+            p.border.setStroke()
+            card.lineWidth = selected ? 2 : 1.5
+            card.stroke()
+        } else if selected {
+            accent.withAlphaComponent(0.13).setFill()
             path.fill()
             accent.withAlphaComponent(0.7).setStroke()
             path.lineWidth = 1.4
@@ -391,16 +406,21 @@ private final class ReminderKindCard: FlippedView {
 
         // Left icon badge
         let badgeRect = CGRect(x: 10, y: (bounds.height - 28) / 2, width: 28, height: 28)
-        accent.withAlphaComponent(p.isDark ? 0.2 : 0.16).setFill()
-        NSBezierPath(roundedRect: badgeRect, xRadius: 8, yRadius: 8).fill()
-        drawKindGlyph(in: badgeRect, color: p.isDark ? accent : (accent.blended(withFraction: 0.25, of: .black) ?? accent))
+        if p.isDark {
+            accent.withAlphaComponent(0.2).setFill()
+            NSBezierPath(roundedRect: badgeRect, xRadius: 8, yRadius: 8).fill()
+        } else {
+            (selected ? p.focusAccent : p.todoAccentSoft).setFill()
+            badgeRect.fill()
+        }
+        drawKindGlyph(in: badgeRect, color: p.isDark ? accent : p.primaryText)
 
         // Title & status
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11.8, weight: .semibold),
             .foregroundColor: p.primaryText
         ]
-        (kind.title as NSString).draw(at: CGPoint(x: 46, y: 12), withAttributes: titleAttrs)
+        (kind.title as NSString).draw(at: CGPoint(x: 46, y: bounds.midY - 18), withAttributes: titleAttrs)
 
         let subText: String
         let subColor: NSColor
@@ -410,7 +430,7 @@ private final class ReminderKindCard: FlippedView {
             } else {
                 subText = "已开启 · 每 \(config.intervalMinutes) 分钟"
             }
-            subColor = p.isDark ? accent : (accent.blended(withFraction: 0.28, of: .black) ?? accent)
+            subColor = p.isDark ? accent : p.secondaryText
         } else {
             subText = "未开启 · 设 \(config.intervalMinutes) 分钟"
             subColor = p.mutedText
@@ -419,7 +439,7 @@ private final class ReminderKindCard: FlippedView {
             .font: NSFont.monospacedDigitSystemFont(ofSize: 9.8, weight: .medium),
             .foregroundColor: subColor
         ]
-        (subText as NSString).draw(at: CGPoint(x: 46, y: 31), withAttributes: subAttrs)
+        (subText as NSString).draw(at: CGPoint(x: 46, y: bounds.midY + 1), withAttributes: subAttrs)
     }
 
     private func drawKindGlyph(in rect: CGRect, color: NSColor) {
@@ -557,9 +577,18 @@ private final class ReminderIntervalDialView: FlippedView {
         let p = theme.palette
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let radius = min(bounds.width, bounds.height) / 2 - 9
+        guard radius > 9 else { return }
+        let ringWidth: CGFloat = p.isDark ? 4.5 : 7
+        func circle(_ r: CGFloat) -> CGRect {
+            CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        }
 
         cg.saveGState()
-        cg.setLineWidth(4.5)
+        if !p.isDark {
+            cg.setFillColor(p.inputBG.cgColor)
+            cg.fillEllipse(in: circle(radius))
+        }
+        cg.setLineWidth(ringWidth)
         cg.setStrokeColor(p.dialTrack.cgColor)
         cg.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
         cg.strokePath()
@@ -576,18 +605,23 @@ private final class ReminderIntervalDialView: FlippedView {
         let startAngle = -CGFloat.pi / 2
         let endAngle = startAngle + clamped * .pi * 2
 
-        let stroke = enabled ? accentColor : accentColor.withAlphaComponent(0.55)
-        cg.setLineWidth(4.5)
+        let stroke = enabled || !p.isDark ? accentColor : accentColor.withAlphaComponent(0.55)
         cg.setLineCap(.round)
         cg.setStrokeColor(stroke.cgColor)
         cg.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
         cg.strokePath()
+        if !p.isDark {
+            cg.setStrokeColor(p.border.cgColor)
+            cg.setLineWidth(1.5)
+            cg.strokeEllipse(in: circle(radius + ringWidth / 2))
+            cg.strokeEllipse(in: circle(radius - ringWidth / 2))
+        }
 
         let knobX = center.x + radius * cos(endAngle)
         let knobY = center.y + radius * sin(endAngle)
         cg.setFillColor(stroke.cgColor)
         cg.fillEllipse(in: CGRect(x: knobX - 4.2, y: knobY - 4.2, width: 8.4, height: 8.4))
-        cg.setStrokeColor(p.canvasBG.cgColor)
+        cg.setStrokeColor((p.isDark ? p.canvasBG : p.border).cgColor)
         cg.setLineWidth(1.6)
         cg.strokeEllipse(in: CGRect(x: knobX - 4.2, y: knobY - 4.2, width: 8.4, height: 8.4))
         cg.restoreGState()

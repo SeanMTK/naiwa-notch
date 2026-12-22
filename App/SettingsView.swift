@@ -1,90 +1,424 @@
 import AppKit
 
+enum SettingsTab: Int, CaseIterable {
+    case general
+    case weather
+    case calendar
+    case companion
+
+    var title: String {
+        switch self {
+        case .general: return "通用与外观"
+        case .weather: return "窗外天气"
+        case .calendar: return "日历与提醒"
+        case .companion: return "陪伴与作息"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: return "slider.horizontal.3"
+        case .weather: return "cloud.sun"
+        case .calendar: return "calendar.badge.clock"
+        case .companion: return "moon.stars"
+        }
+    }
+}
+
+/// Top-level Settings page with a fixed macOS-style left sidebar and a strictly mutually exclusive
+/// right content container so inactive tabs are always hidden and can never receive click-through or hover events.
 final class SettingsView: FlippedView {
     var onThemeSelected: ((AppTheme) -> Void)?
     var onToggleOvertimeFlow: ((Bool) -> Void)?
     var onTogglePin: ((Bool) -> Void)?
+    var onToggleHover: ((Bool) -> Void)?
+    var onSelectRoomSize: ((RoomSize) -> Void)?
     var onSelectCalendarAction: (() -> Void)?
 
+    private(set) var activeTab: SettingsTab = .general
     private var theme: AppTheme = .darkNotch
-    private var allowOvertimeFlow = false
-    private var pinned = false
-    private var calendarAuth: CalendarAuthState = .notDetermined
-    private var selectedCalendar: WritableCalendarOption?
-    private var calendarCount = 0
 
-    private let darkCard = ThemeSwatchCard(option: .darkNotch)
-    private let roomCard = ThemeSwatchCard(option: .cozyRoom)
-    private let calendarButton = StyledPillButton()
-    private let overtimeSwitch = CompactToggleSwitch()
-    private let pinSwitch = CompactToggleSwitch()
+    private let sidebar = SettingsSidebarView()
+    private let contentArea = FlippedView()
+    private let generalPane = GeneralSettingsPane()
+    let weatherSettings = WeatherSettingsView(frame: .zero)
+    let idleSettings = IdleSettingsView(frame:.zero)
+    let agendaSettings = AgendaSettingsView(frame: .zero)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        wantsLayer = true
+        clipsToBounds = true
+
+        sidebar.onSelectTab = { [weak self] tab in
+            self?.selectTab(tab)
+        }
+        addSubview(sidebar)
+
+        contentArea.wantsLayer = true
+        contentArea.clipsToBounds = true
+        addSubview(contentArea)
+
+        generalPane.onThemeSelected = { [weak self] theme in self?.onThemeSelected?(theme) }
+        generalPane.onToggleOvertimeFlow = { [weak self] value in self?.onToggleOvertimeFlow?(value) }
+        generalPane.onTogglePin = { [weak self] value in self?.onTogglePin?(value) }
+        generalPane.onToggleHover = { [weak self] value in self?.onToggleHover?(value) }
+        generalPane.onSelectRoomSize = { [weak self] size in self?.onSelectRoomSize?(size) }
+
+        agendaSettings.onSelectDefaultCalendar = { [weak self] in self?.onSelectCalendarAction?() }
+
+        for pane in [generalPane, weatherSettings, agendaSettings, idleSettings] as [NSView] {
+            pane.wantsLayer = true
+            pane.clipsToBounds = true
+            contentArea.addSubview(pane)
+        }
+
+        applyTabVisibility()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
+    func configureRoomPreviews(_ art: RoomArtwork) {
+        generalPane.configureRoomPreviews(art)
+    }
+
+    func selectTab(_ tab: SettingsTab) {
+        if activeTab != tab {
+            if activeTab == .companion { window?.makeFirstResponder(nil) }
+            if activeTab == .weather { weatherSettings.deactivate() }
+            if activeTab == .calendar { agendaSettings.deactivate() }
+            activeTab = tab
+        }
+        applyTabVisibility()
+    }
+
+    func resetToDefaultTab() {
+        weatherSettings.deactivate()
+        agendaSettings.deactivate()
+        activeTab = .general
+        applyTabVisibility()
+    }
+
+    private func applyTabVisibility() {
+        sidebar.update(activeTab: activeTab, theme: theme)
+        generalPane.isHidden = activeTab != .general
+        weatherSettings.isHidden = activeTab != .weather
+        agendaSettings.isHidden = activeTab != .calendar
+        idleSettings.isHidden = activeTab != .companion
+        needsLayout = true
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    func update(theme: AppTheme, allowOvertimeFlow: Bool, pinned: Bool,
+                opensOnHover: Bool, roomSize: RoomSize) {
+        self.theme = theme
+        sidebar.update(activeTab: activeTab, theme: theme)
+        generalPane.update(theme: theme, allowOvertimeFlow: allowOvertimeFlow, pinned: pinned,
+                           opensOnHover: opensOnHover, roomSize: roomSize)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private var sidebarWidth: CGFloat {
+        bounds.width < 510 ? 102 : 112
+    }
+
+    override func layout() {
+        super.layout()
+        let sw = sidebarWidth
+        sidebar.frame = CGRect(x: 0, y: 0, width: sw, height: bounds.height)
+        contentArea.frame = CGRect(x: sw, y: 0, width: max(0, bounds.width - sw), height: bounds.height)
+        let contentBounds = contentArea.bounds
+        generalPane.frame = contentBounds
+        weatherSettings.frame = contentBounds
+        agendaSettings.frame = contentBounds
+        idleSettings.frame = contentBounds
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = theme.palette
+        if p.isDark {
+            p.canvasBG.setFill()
+            bounds.fill()
+        } else {
+            PaperAppearance.draw(in: bounds)
+        }
+    }
+}
+
+// MARK: - Left Sidebar
+
+private final class SettingsSidebarView: FlippedView {
+    var onSelectTab: ((SettingsTab) -> Void)?
+
+    private var activeTab: SettingsTab = .general
+    private var theme: AppTheme = .darkNotch
+    private var buttons: [SettingsTabButton] = []
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        clipsToBounds = true
+        for tab in SettingsTab.allCases {
+            let btn = SettingsTabButton(tab: tab)
+            btn.onClick = { [weak self] in self?.onSelectTab?(tab) }
+            buttons.append(btn)
+            addSubview(btn)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
+    func update(activeTab: SettingsTab, theme: AppTheme) {
+        self.activeTab = activeTab
+        self.theme = theme
+        for btn in buttons {
+            btn.update(selected: btn.tab == activeTab, theme: theme)
+        }
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        let padX: CGFloat = 8
+        let topY: CGFloat = 12
+        let gap: CGFloat = 6
+        let btnH: CGFloat = 32
+        let btnW = max(1, bounds.width - padX * 2 - 1)
+        for (i, btn) in buttons.enumerated() {
+            btn.frame = CGRect(x: padX, y: topY + CGFloat(i) * (btnH + gap), width: btnW, height: btnH)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = theme.palette
+        if p.isDark {
+            NSColor.hex(0x131210).setFill()
+            bounds.fill()
+            p.divider.setFill()
+            CGRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill()
+        } else {
+            PaperAppearance.draw(in: bounds)
+            NSColor.hex(0xF1EBDE, alpha: 0.55).setFill()
+            bounds.fill()
+            p.border.setFill()
+            CGRect(x: bounds.width - 2, y: 0, width: 2, height: bounds.height).fill()
+        }
+    }
+}
+
+private final class SettingsTabButton: NSControl {
+    let tab: SettingsTab
+    var onClick: (() -> Void)?
+
+    private var selected = false
+    private var theme: AppTheme = .darkNotch
+    private var hovered = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    private var tracking: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(tab: SettingsTab) {
+        self.tab = tab
+        super.init(frame: .zero)
+        setAccessibilityLabel(tab.title)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(selected: Bool, theme: AppTheme) {
+        self.selected = selected
+        self.theme = theme
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard tracking == nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = pressed
+        pressed = false
+        guard wasPressed else { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = theme.palette
+        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let radius: CGFloat = p.isDark ? 8 : 0
+
+        if selected {
+            if p.isDark {
+                p.focusAccentSoft.setFill()
+                let bg = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+                bg.fill()
+                p.focusAccentBorder.setStroke()
+                bg.lineWidth = 1
+                bg.stroke()
+                // Crisp butter-yellow left accent bar
+                p.focusAccent.setFill()
+                NSBezierPath(roundedRect: CGRect(x: 3.5, y: 7, width: 2.5, height: bounds.height - 14),
+                             xRadius: 1.25, yRadius: 1.25).fill()
+            } else {
+                let box = CGRect(x: 0.5, y: 0.5, width: max(0, bounds.width - 2.5), height: max(0, bounds.height - 2.5))
+                p.border.setFill()
+                box.offsetBy(dx: 1.5, dy: 1.5).fill()
+                p.focusAccent.setFill()
+                box.fill()
+                p.border.setStroke()
+                let stroke = NSBezierPath(rect: box)
+                stroke.lineWidth = 1.5
+                stroke.stroke()
+            }
+        } else if hovered || pressed {
+            (pressed ? p.cardBG : p.cardHoverBG).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        }
+
+        let iconColor: NSColor
+        let textColor: NSColor
+        if selected {
+            iconColor = p.isDark ? p.focusAccent : p.focusButtonText
+            textColor = p.isDark ? p.primaryText : p.focusButtonText
+        } else {
+            iconColor = hovered ? p.primaryText : p.secondaryText
+            textColor = hovered ? p.primaryText : p.secondaryText
+        }
+
+        let iconX: CGFloat = p.isDark ? 9 : 7
+        let iconSlotW: CGFloat = 16
+        let cfg = NSImage.SymbolConfiguration(pointSize: 11.2, weight: selected ? .semibold : .medium)
+            .applying(.init(paletteColors: [iconColor]))
+        if let img = NSImage(systemSymbolName: tab.symbolName, accessibilityDescription: tab.title)?
+            .withSymbolConfiguration(cfg) {
+            let drawW = min(iconSlotW, img.size.width)
+            let drawH = img.size.width > 0 ? img.size.height * (drawW / img.size.width) : img.size.height
+            let iconRect = CGRect(x: iconX + (iconSlotW - drawW) / 2, y: (bounds.height - drawH) / 2,
+                                  width: drawW, height: drawH)
+            img.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+
+        let fontSize: CGFloat = bounds.width < 90 ? 10.4 : 11.2
+        let textX = iconX + iconSlotW + 4
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: selected ? .bold : .medium),
+            .foregroundColor: textColor
+        ]
+        let textSize = (tab.title as NSString).size(withAttributes: attrs)
+        let textRect = CGRect(x: textX, y: (bounds.height - textSize.height) / 2 - 0.5,
+                              width: max(0, bounds.width - textX - 4), height: textSize.height + 1)
+        (tab.title as NSString).draw(in: textRect, withAttributes: attrs)
+    }
+}
+
+// MARK: - Tab 1: General & Appearance Pane
+
+private final class GeneralSettingsPane: FlippedView {
+    var onThemeSelected: ((AppTheme) -> Void)?
+    var onToggleOvertimeFlow: ((Bool) -> Void)?
+    var onTogglePin: ((Bool) -> Void)?
+    var onToggleHover: ((Bool) -> Void)?
+    var onSelectRoomSize: ((RoomSize) -> Void)?
+
+    private var theme: AppTheme = .darkNotch
+    private var roomSize: RoomSize = .regular
+
+    private let darkCard = ThemeSwatchCard(option: .darkNotch)
+    private let roomCard = ThemeSwatchCard(option: .cozyRoom)
+
+    func configureRoomPreviews(_ art: RoomArtwork) {
+        darkCard.artwork = art
+        roomCard.artwork = art
+    }
+
+    private let overtimeSwitch = CompactToggleSwitch()
+    private let pinSwitch = CompactToggleSwitch()
+    private let hoverSwitch = CompactToggleSwitch()
+    private var sizeButtons: [RoomSize: StyledPillButton] = [:]
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        clipsToBounds = true
+
         darkCard.onClick = { [weak self] in self?.onThemeSelected?(.darkNotch) }
         roomCard.onClick = { [weak self] in self?.onThemeSelected?(.cozyRoom) }
         addSubview(darkCard)
         addSubview(roomCard)
-
-        calendarButton.font = .systemFont(ofSize: 10.5, weight: .semibold)
-        calendarButton.cornerRadius = 6
-        calendarButton.onClick = { [weak self] in self?.onSelectCalendarAction?() }
-        addSubview(calendarButton)
 
         overtimeSwitch.onToggle = { [weak self] value in self?.onToggleOvertimeFlow?(value) }
         addSubview(overtimeSwitch)
 
         pinSwitch.onToggle = { [weak self] value in self?.onTogglePin?(value) }
         addSubview(pinSwitch)
+
+        hoverSwitch.onToggle = { [weak self] value in self?.onToggleHover?(value) }
+        addSubview(hoverSwitch)
+
+        for size in RoomSize.allCases {
+            let btn = StyledPillButton()
+            btn.titleText = size.title
+            btn.onClick = { [weak self] in self?.onSelectRoomSize?(size) }
+            sizeButtons[size] = btn
+            addSubview(btn)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
 
     func update(theme: AppTheme, allowOvertimeFlow: Bool, pinned: Bool,
-                calendarAuth: CalendarAuthState, selectedCalendar: WritableCalendarOption?,
-                calendarCount: Int) {
+                opensOnHover: Bool, roomSize: RoomSize) {
         self.theme = theme
-        self.allowOvertimeFlow = allowOvertimeFlow
-        self.pinned = pinned
-        self.calendarAuth = calendarAuth
-        self.selectedCalendar = selectedCalendar
-        self.calendarCount = calendarCount
-
+        self.roomSize = roomSize
         let p = theme.palette
+
         darkCard.update(selected: theme == .darkNotch, palette: p)
         roomCard.update(selected: theme == .cozyRoom, palette: p)
 
-        overtimeSwitch.isOn = allowOvertimeFlow
-        overtimeSwitch.onColor = p.focusAccent
-        overtimeSwitch.offColor = p.isDark ? .hex(0x34312B) : .hex(0xD8CEBC)
-        overtimeSwitch.knobOnColor = p.focusButtonText
-        overtimeSwitch.knobOffColor = p.secondaryText
+        func styleSwitch(_ toggle: CompactToggleSwitch, on: Bool, onColor: NSColor, knobOn: NSColor) {
+            toggle.isOn = on
+            toggle.onColor = onColor
+            toggle.offColor = p.isDark ? .hex(0x34312B) : p.inputBG
+            toggle.knobOnColor = knobOn
+            toggle.knobOffColor = p.isDark ? p.secondaryText : p.primaryText
+            toggle.trackBorder = p.isDark ? nil : p.border
+        }
 
-        pinSwitch.isOn = pinned
-        pinSwitch.onColor = p.todoAccent
-        pinSwitch.offColor = p.isDark ? .hex(0x34312B) : .hex(0xD8CEBC)
-        pinSwitch.knobOnColor = p.checkMarkColor
-        pinSwitch.knobOffColor = p.secondaryText
+        styleSwitch(overtimeSwitch, on: allowOvertimeFlow, onColor: p.focusAccent, knobOn: p.focusButtonText)
+        styleSwitch(pinSwitch, on: pinned, onColor: p.todoAccent, knobOn: p.checkMarkColor)
+        styleSwitch(hoverSwitch, on: opensOnHover, onColor: p.focusAccent, knobOn: p.focusButtonText)
 
-        calendarButton.bgColor = p.isDark ? .hex(0x2B2823) : .hex(0xFFFDF8)
-        calendarButton.borderColor = p.border
-        calendarButton.textColor = p.primaryText
-        switch calendarAuth {
-        case .authorized:
-            if let cal = selectedCalendar {
-                let suffix = calendarCount > 1 ? " ▾" : ""
-                calendarButton.titleText = "\(cal.title)\(suffix)"
-                calendarButton.dotColor = cal.color
-            } else {
-                calendarButton.titleText = "无可用日历"
-                calendarButton.dotColor = nil
-            }
-        case .notDetermined:
-            calendarButton.titleText = "授权连接"
-            calendarButton.dotColor = nil
-        case .denied:
-            calendarButton.titleText = "前往开启"
-            calendarButton.dotColor = nil
+        for size in RoomSize.allCases {
+            guard let btn = sizeButtons[size] else { continue }
+            let selected = size == roomSize
+            btn.font = .systemFont(ofSize: 9.8, weight: selected ? .bold : .medium)
+            btn.bgColor = selected ? p.focusAccent : (p.isDark ? .hex(0x2B2823) : p.inputBG)
+            btn.textColor = selected ? p.focusButtonText : p.secondaryText
+            btn.borderColor = selected ? p.focusAccentBorder : p.border
+            btn.hoverBGColor = selected ? p.focusAccentDeep : p.cardHoverBG
+            btn.useOutline(p, darkRadius: 5, paperWidth: 1)
         }
 
         needsLayout = true
@@ -92,96 +426,154 @@ final class SettingsView: FlippedView {
     }
 
     private var leftRect: CGRect {
-        let padX: CGFloat = 18
-        let gap: CGFloat = 14
-        let leftW = floor((bounds.width - padX * 2 - gap) * 0.49)
-        return CGRect(x: padX, y: 10, width: leftW, height: bounds.height - 20)
+        let padX: CGFloat = 12
+        let gap: CGFloat = 12
+        let leftW = floor((bounds.width - padX * 2 - gap) * 0.44)
+        return CGRect(x: padX, y: 10, width: max(0, leftW), height: max(0, bounds.height - 20))
     }
 
     private var rightRect: CGRect {
         let l = leftRect
-        let padX: CGFloat = 18
-        let gap: CGFloat = 14
-        return CGRect(x: l.maxX + gap, y: 10, width: max(0, bounds.width - l.maxX - gap - padX), height: bounds.height - 20)
+        let padX: CGFloat = 12
+        let gap: CGFloat = 12
+        return CGRect(x: l.maxX + gap, y: 10, width: max(0, bounds.width - l.maxX - gap - padX), height: max(0, bounds.height - 20))
+    }
+
+    private func preferenceRow(_ index: Int) -> CGRect {
+        let r = rightRect
+        let headerH: CGFloat = 20
+        let gap: CGFloat = theme.palette.isDark ? 5 : 0
+        let availH = max(120, r.height - headerH)
+        let rowH = floor((availH - gap * 3) / 4)
+        return CGRect(x: r.minX, y: r.minY + headerH + CGFloat(index) * (rowH + gap), width: r.width, height: rowH)
     }
 
     override func layout() {
         super.layout()
         let l = leftRect
-        let cardGap: CGFloat = 8
+        let cardGap: CGFloat = 7
         let cardW = floor((l.width - cardGap) / 2)
-        let cardH = min(92, max(76, l.height - 54))
+        let cardH = min(98, max(76, l.height - 56))
+        // Keep fixed order (Dark left, Cozy Room right) so cards never jump under cursor when clicked.
         darkCard.frame = CGRect(x: l.minX, y: l.minY + 20, width: cardW, height: cardH)
-        roomCard.frame = CGRect(x: l.minX + cardW + cardGap, y: l.minY + 20, width: cardW, height: cardH)
+        roomCard.frame = darkCard.frame.offsetBy(dx: cardW + cardGap, dy: 0)
 
         let r = rightRect
-        let rowH: CGFloat = 38
-        let rowGap: CGFloat = 7
-        let row0Y = r.minY + 20
-        let row1Y = row0Y + rowH + rowGap
-        let row2Y = row1Y + rowH + rowGap
+        overtimeSwitch.frame = CGRect(x: r.maxX - 36, y: preferenceRow(0).midY - 9, width: 28, height: 18)
+        pinSwitch.frame = CGRect(x: r.maxX - 36, y: preferenceRow(1).midY - 9, width: 28, height: 18)
+        hoverSwitch.frame = CGRect(x: r.maxX - 36, y: preferenceRow(2).midY - 9, width: 28, height: 18)
 
-        let calBtnW = min(96, max(74, r.width * 0.40))
-        calendarButton.frame = CGRect(x: r.maxX - calBtnW - 9, y: row0Y + (rowH - 22) / 2, width: calBtnW, height: 22)
-        overtimeSwitch.frame = CGRect(x: r.maxX - 38, y: row1Y + (rowH - 18) / 2, width: 28, height: 18)
-        pinSwitch.frame = CGRect(x: r.maxX - 38, y: row2Y + (rowH - 18) / 2, width: 28, height: 18)
+        let sizeRow = preferenceRow(3)
+        let pillGap: CGFloat = 4
+        let pillW: CGFloat = min(38, max(30, floor((r.width - 78) / 3)))
+        let totalPillsW = pillW * 3 + pillGap * 2
+        let startX = r.maxX - totalPillsW - 8
+        for (i, size) in RoomSize.allCases.enumerated() {
+            sizeButtons[size]?.frame = CGRect(x: startX + CGFloat(i) * (pillW + pillGap),
+                                              y: sizeRow.midY - 10, width: pillW, height: 20)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let p = theme.palette
-        p.canvasBG.setFill()
-        bounds.fill()
+        if p.isDark {
+            p.canvasBG.setFill()
+            bounds.fill()
+        } else {
+            PaperAppearance.draw(in: bounds)
+        }
 
         let l = leftRect
         let r = rightRect
 
         let titleAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: p.secondaryText
+            .font: NSFont.systemFont(ofSize: p.isDark ? 11 : 12, weight: p.isDark ? .semibold : .bold),
+            .foregroundColor: p.isDark ? p.secondaryText : p.primaryText
         ]
-        ("外观主题" as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
-        ("专注与日历设置" as NSString).draw(at: CGPoint(x: r.minX + 2, y: r.minY + 1), withAttributes: titleAttrs)
+        ("外观主题" as NSString).draw(at: CGPoint(x: l.minX + 1, y: l.minY), withAttributes: titleAttrs)
+        ("专注与窗口" as NSString).draw(at: CGPoint(x: r.minX + 1, y: r.minY), withAttributes: titleAttrs)
 
         let tipAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .regular),
+            .font: NSFont.systemFont(ofSize: 9.8, weight: .regular),
             .foregroundColor: p.mutedText
         ]
         let tipY = darkCard.frame.maxY + 8
-        let tipRect = CGRect(x: l.minX + 2, y: tipY, width: l.width - 4, height: max(0, l.maxY - tipY))
-        ("切换后专注页、待办页与设置页即时生效，偏好自动保存在本地。" as NSString).draw(in: tipRect, withAttributes: tipAttrs)
+        let tipRect = CGRect(x: l.minX + 1, y: tipY, width: l.width - 2, height: max(0, l.maxY - tipY))
+        ("深色为意式极简，浅色为原木小屋。" as NSString).draw(in: tipRect, withAttributes: tipAttrs)
+
+        if !p.isDark {
+            p.border.setFill()
+            let dividerX = (l.maxX + r.minX) / 2
+            CGRect(x: dividerX - 1, y: r.minY, width: 2, height: r.height).fill()
+            let frame = NSBezierPath(rect: preferenceRow(0).union(preferenceRow(3)).insetBy(dx: 0.5, dy: 0.5))
+            p.cardBG.setFill()
+            frame.fill()
+            p.border.setStroke()
+            frame.lineWidth = 1.8
+            frame.stroke()
+        }
 
         let rows: [(String, String)] = [
-            ("默认写入日历", "新建日程同步至此账户"),
-            ("到点进入心流正计时", "不强制打断，手动结束"),
-            ("移开鼠标保持展开", "等同菜单栏固定选项")
+            ("到点心流正计时", "不强制打断，手动结束"),
+            ("移开鼠标保持展开", "等同菜单栏固定选项"),
+            ("悬停自动展开", "光标停在刘海自动打开"),
+            ("小屋大小", "")
         ]
-        let rowH: CGFloat = 38
-        let rowGap: CGFloat = 7
         for (idx, row) in rows.enumerated() {
-            let y = r.minY + 20 + CGFloat(idx) * (rowH + rowGap)
-            let box = CGRect(x: r.minX, y: y, width: r.width, height: rowH)
-            let path = NSBezierPath(roundedRect: box, xRadius: 9, yRadius: 9)
-            p.cardBG.setFill()
-            path.fill()
-            p.border.setStroke()
-            path.lineWidth = 1
-            path.stroke()
+            let box = preferenceRow(idx)
+            if p.isDark {
+                let path = NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8)
+                p.cardBG.setFill()
+                path.fill()
+                p.border.setStroke()
+                path.lineWidth = 1
+                path.stroke()
+            } else if idx > 0 {
+                p.divider.setFill()
+                CGRect(x: box.minX + 2, y: box.minY, width: box.width - 4, height: 1).fill()
+            }
 
+            let showSub = !row.1.isEmpty && box.height >= 35
             let mainAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11.2, weight: .medium),
+                .font: NSFont.systemFont(ofSize: 10.8, weight: p.isDark ? .medium : .semibold),
                 .foregroundColor: p.primaryText
             ]
             let subAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
+                .font: NSFont.systemFont(ofSize: 9.0, weight: .regular),
                 .foregroundColor: p.mutedText
             ]
-            (row.0 as NSString).draw(at: CGPoint(x: box.minX + 10, y: box.minY + 5.5), withAttributes: mainAttrs)
-            (row.1 as NSString).draw(at: CGPoint(x: box.minX + 10, y: box.minY + 20.5), withAttributes: subAttrs)
+            let titleY = showSub ? (box.minY + 4.5) : (box.midY - 7)
+            (row.0 as NSString).draw(at: CGPoint(x: box.minX + 9, y: titleY), withAttributes: mainAttrs)
+            if showSub {
+                (row.1 as NSString).draw(at: CGPoint(x: box.minX + 9, y: box.minY + 18.5), withAttributes: subAttrs)
+            }
         }
     }
 }
 
 private final class ThemeSwatchCard: NSControl {
+    var artwork: RoomArtwork?
+    private var thumbnail: NSImage?
+
+    // Reuse the live room for the swatch but never start its animation clocks.
+    private func roomThumbnail() -> NSImage? {
+        if let thumbnail { return thumbnail }
+        guard let artwork else { return nil }
+        let metrics = NotchMetrics(screenFrame: CGRect(x:0,y:0,width:1440,height:900),
+                                   centerX:720,camera:CGSize(width:190,height:32),roomSize:.regular)
+        let room = RoomCanvas(metrics:metrics,artwork:artwork)
+        room.theme = option
+        room.windowPainter.setScene(WindowScene(light:option == .darkNotch ? .night : .day,sky:.clear))
+        room.layout()
+        let result = NSImage(size:CGSize(width:186,height:180))
+        result.lockFocusFlipped(true)
+        NSGraphicsContext.current?.cgContext.translateBy(x:-362,y:-46)
+        room.draw(room.bounds)
+        result.unlockFocus()
+        thumbnail = result
+        return result
+    }
+
     let option: AppTheme
     var onClick: (() -> Void)?
 
@@ -222,66 +614,51 @@ private final class ThemeSwatchCard: NSControl {
 
     override func draw(_ dirtyRect: NSRect) {
         let p = palette
-        let cardRect = bounds.insetBy(dx: 0.75, dy: 0.75)
-        let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 10, yRadius: 10)
+        let radius: CGFloat = p.isDark ? 9 : 0
+        let cardRect = bounds.insetBy(dx: 1, dy: 1)
+        let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: radius, yRadius: radius)
         (selected ? p.focusAccentSoft : (hovered ? p.cardHoverBG : p.cardBG)).setFill()
         cardPath.fill()
 
-        (selected ? p.focusAccent : p.border).setStroke()
-        cardPath.lineWidth = selected ? 1.5 : 1
+        (selected && p.isDark ? p.focusAccent : p.border).setStroke()
+        cardPath.lineWidth = selected ? (p.isDark ? 1.5 : 2) : 1
         cardPath.stroke()
 
         // Mini preview swatch
-        let swatchRect = CGRect(x: 8, y: 8, width: bounds.width - 16, height: bounds.height - 34)
-        let swatchPath = NSBezierPath(roundedRect: swatchRect, xRadius: 6, yRadius: 6)
-        let previewPalette = option.palette
-
+        let swatchRect = CGRect(x: 6, y: 6, width: max(0, bounds.width - 12), height: max(0, bounds.height - 30))
+        let swatchRadius: CGFloat = p.isDark ? 5 : 2
+        let swatchPath = NSBezierPath(roundedRect: swatchRect, xRadius: swatchRadius, yRadius: swatchRadius)
         NSGraphicsContext.saveGraphicsState()
         swatchPath.addClip()
-        previewPalette.canvasBG.setFill()
-        swatchRect.fill()
-
-        let topStrip = CGRect(x: swatchRect.minX, y: swatchRect.minY, width: swatchRect.width, height: 12)
-        previewPalette.topBarBG.setFill()
-        topStrip.fill()
-
-        // Mini black camera notch
-        let camW: CGFloat = 26
-        let camRect = CGRect(x: swatchRect.midX - camW / 2, y: swatchRect.minY - 2, width: camW, height: 10)
-        NSColor.black.setFill()
-        NSBezierPath(roundedRect: camRect, xRadius: 4, yRadius: 4).fill()
-
-        // Mini focus dial + pill bars
-        let dialRect = CGRect(x: swatchRect.minX + 12, y: topStrip.maxY + 8, width: 16, height: 16)
-        previewPalette.focusAccent.setStroke()
-        let ring = NSBezierPath(ovalIn: dialRect)
-        ring.lineWidth = 2
-        ring.stroke()
-
-        previewPalette.cardBG.setFill()
-        NSBezierPath(roundedRect: CGRect(x: dialRect.maxX + 9, y: dialRect.minY + 2, width: swatchRect.width - 52, height: 5),
-                     xRadius: 2.5, yRadius: 2.5).fill()
-        previewPalette.focusAccent.withAlphaComponent(0.75).setFill()
-        NSBezierPath(roundedRect: CGRect(x: dialRect.maxX + 9, y: dialRect.minY + 10, width: swatchRect.width - 60, height: 5),
-                     xRadius: 2.5, yRadius: 2.5).fill()
+        if let thumb = roomThumbnail() {
+            let k = max(swatchRect.width/thumb.size.width,swatchRect.height/thumb.size.height)
+            let w = k*thumb.size.width, h = k*thumb.size.height
+            let target = CGRect(x:swatchRect.midX-w/2,y:swatchRect.midY-h/2,width:w,height:h)
+            thumb.draw(in:target,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,
+                       hints:[.interpolation:NSImageInterpolation.high])
+        } else {
+            option.palette.canvasBG.setFill()
+            swatchRect.fill()
+        }
         NSGraphicsContext.restoreGraphicsState()
 
-        (p.isDark ? NSColor.white.withAlphaComponent(0.1) : NSColor.black.withAlphaComponent(0.08)).setStroke()
+        (p.isDark ? NSColor.white.withAlphaComponent(0.1) : p.border).setStroke()
         swatchPath.lineWidth = 1
         swatchPath.stroke()
 
+        let fontSize: CGFloat = bounds.width < 80 ? 9.8 : 10.5
         let labelAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.8, weight: selected ? .semibold : .medium),
+            .font: NSFont.systemFont(ofSize: fontSize, weight: selected ? .semibold : .medium),
             .foregroundColor: selected ? p.primaryText : p.secondaryText
         ]
-        (option.title as NSString).draw(at: CGPoint(x: 9, y: bounds.height - 20), withAttributes: labelAttrs)
+        (option.title as NSString).draw(at: CGPoint(x: 6, y: bounds.height - 19), withAttributes: labelAttrs)
 
         if selected {
             let checkAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11, weight: .bold),
-                .foregroundColor: p.focusAccent
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
+                .foregroundColor: p.isDark ? p.focusAccent : p.primaryText
             ]
-            ("✓" as NSString).draw(at: CGPoint(x: bounds.width - 19, y: bounds.height - 21), withAttributes: checkAttrs)
+            ("✓" as NSString).draw(at: CGPoint(x: bounds.width - 15, y: bounds.height - 20), withAttributes: checkAttrs)
         }
     }
 }

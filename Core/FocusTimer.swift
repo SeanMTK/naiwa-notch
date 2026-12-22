@@ -42,6 +42,10 @@ final class FocusTimer {
     static let maxMinutes = 180
 
     private let defaults: UserDefaults
+    private let uptime: () -> TimeInterval
+    private let playSound: (String) -> Void
+    private var savedTarget: Int?
+    var isShortBreak: Bool { savedTarget != nil }
     private var tickTimer: Timer?
     private var lastUptime: TimeInterval = 0
     private var elapsedSeconds: TimeInterval = 0
@@ -68,7 +72,11 @@ final class FocusTimer {
     var onChange: (() -> Void)?
     var onLifecycleEvent: ((FocusLifecycleEvent) -> Void)?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         playSound: @escaping (String) -> Void = { NSSound(named: $0)?.play() }) {
+        self.uptime = uptime
+        self.playSound = playSound
         self.defaults = defaults
         let savedMinutes = defaults.integer(forKey: "focusTargetMinutes")
         self.targetMinutes = (Self.minMinutes...Self.maxMinutes).contains(savedMinutes) ? savedMinutes : 30
@@ -172,18 +180,21 @@ final class FocusTimer {
     }
 
     func start() {
+        guard !state.isActive else { return }
         elapsedSeconds = 0
-        lastUptime = ProcessInfo.processInfo.systemUptime
+        lastUptime = uptime()
         state = .running
         startTicking()
-        onLifecycleEvent?(.started(duration: targetDuration))
+        if !isShortBreak { onLifecycleEvent?(.started(duration: targetDuration)) }
         onChange?()
     }
 
     func startShortBreak(minutes: Int = 5) {
+        guard !state.isActive else { return }
         linkedTodoID = nil
         linkedTodoTitle = nil
-        targetMinutes = minutes
+        savedTarget = targetMinutes
+        targetMinutes = max(1, min(Self.maxMinutes, minutes))
         start()
     }
 
@@ -195,7 +206,7 @@ final class FocusTimer {
             state = .paused
             onChange?()
         case .paused:
-            lastUptime = ProcessInfo.processInfo.systemUptime
+            lastUptime = uptime()
             state = .running
             startTicking()
             onChange?()
@@ -205,7 +216,7 @@ final class FocusTimer {
             state = .overtimePaused
             onChange?()
         case .overtimePaused:
-            lastUptime = ProcessInfo.processInfo.systemUptime
+            lastUptime = uptime()
             state = .overtimeRunning
             startTicking()
             onChange?()
@@ -231,7 +242,12 @@ final class FocusTimer {
         stopTicking()
         elapsedSeconds = 0
         state = .idle
-        onLifecycleEvent?(.cancelled(elapsed: elapsed))
+        if let savedTarget {
+            targetMinutes = savedTarget
+            self.savedTarget = nil
+        } else {
+            onLifecycleEvent?(.cancelled(elapsed: elapsed))
+        }
         onChange?()
     }
 
@@ -262,19 +278,24 @@ final class FocusTimer {
 
     private func captureElapsed() {
         guard state.isRunning else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = uptime()
         let delta = max(0, now - lastUptime)
         elapsedSeconds += delta
         lastUptime = now
     }
 
-    private func tick() {
+    func tick() {
         guard state.isRunning else { return }
         captureElapsed()
         if state == .running && elapsedSeconds >= targetDuration {
+            if isShortBreak {
+                cancel()
+                playSound("Tink")
+                return
+            }
             if allowOvertimeFlow {
                 state = .overtimeRunning
-                NSSound(named: "Tink")?.play()
+                playSound("Tink")
             } else {
                 completeSession(actualDuration: targetDuration)
                 return
@@ -290,7 +311,7 @@ final class FocusTimer {
         todayFocusMinutes += addedMinutes
         todayCompletedSessions += 1
         saveTodayStats()
-        NSSound(named: "Glass")?.play()
+        playSound("Glass")
 
         let todoID = linkedTodoID
         let todoTitle = linkedTodoTitle
@@ -306,7 +327,7 @@ final class FocusTimer {
         return formatter.string(from: Date())
     }
 
-    private func loadTodayStats() {
+    func loadTodayStats() {
         let key = todayKey()
         if defaults.string(forKey: "focusStatsDay") == key {
             todayFocusMinutes = defaults.integer(forKey: "focusStatsMinutes")

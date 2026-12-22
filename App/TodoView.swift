@@ -12,11 +12,14 @@ final class TodoView: FlippedView {
     private var theme: AppTheme = .darkNotch
 
     // Left column (Today's Plan)
+    private let carryButton = StyledPillButton()
     private let clearCompletedButton = StyledPillButton()
     private let todoScrollView = NSScrollView()
     private let todoListDocument = FlippedView()
     private var todoRowViews: [TodoRowView] = []
     private let newTodoInput = NotchTextField()
+    private let newTime = StyledPillButton()
+    private var draftDueDate: Date?
     private let strikeOverlay = FrogStrikeOverlayView()
     private var activeStrikeAnimations: [UUID: StrikeAnimState] = [:]
     private var strikeAnimTimer: Timer?
@@ -27,6 +30,8 @@ final class TodoView: FlippedView {
     private let calListDocument = FlippedView()
     private var calRowViews: [CalendarEventRowView] = []
     private let calStateButton = StyledPillButton()
+    private var todayLabel = ""
+    private var countLabel = ""
 
     private var isCreatingEvent = false
     private let createFormContainer = FlippedView()
@@ -51,7 +56,7 @@ final class TodoView: FlippedView {
 
     private struct StrikeAnimState {
         let startTime: TimeInterval
-        static let duration: TimeInterval = 0.52
+        static let duration: TimeInterval = 0.82
     }
 
     init(todoStore: TodoStore, calendarBridge: CalendarBridge, frogImage: NSImage) {
@@ -92,6 +97,9 @@ final class TodoView: FlippedView {
         clearCompletedButton.cornerRadius = 5
         clearCompletedButton.onClick = { [weak self] in self?.todoStore.clearCompleted() }
         addSubview(clearCompletedButton)
+        carryButton.toolTip = "把往日未完成计划移到今天，保留提醒时间"
+        carryButton.onClick = { [weak self] in self?.todoStore.carryForward() }
+        addSubview(carryButton)
 
         todoScrollView.drawsBackground = false
         todoScrollView.hasVerticalScroller = true
@@ -106,7 +114,10 @@ final class TodoView: FlippedView {
         newTodoInput.onEditingChanged = { [weak self] editing in self?.onEditingChanged?(editing) }
         newTodoInput.onSubmit = { [weak self] text in
             guard let self else { return }
-            if self.todoStore.add(title: text) != nil {
+            self.pickerController.dismiss()
+            if self.todoStore.add(title: text, dueAt: self.draftDueDate) != nil {
+                self.draftDueDate = nil
+                self.refreshDraftTime()
                 self.newTodoInput.stringValue = ""
                 DispatchQueue.main.async {
                     self.scrollTodoListToBottom()
@@ -114,9 +125,40 @@ final class TodoView: FlippedView {
             }
         }
         addSubview(newTodoInput)
+        newTime.onClick = { [weak self] in
+            guard let self else { return }
+            self.showTimePicker(for: nil, anchor: self.newTime)
+        }
+        addSubview(newTime)
 
-        // Reserved overlay layer above the todo list for the future running naifrog sprite.
         addSubview(strikeOverlay)
+    }
+
+    private func refreshDraftTime() {
+        newTime.styleDueDate(draftDueDate, theme: theme)
+        needsLayout = true
+    }
+
+    func refreshDueLabels() {
+        todoRowViews.forEach { $0.refreshTime() }
+    }
+
+    private func showTimePicker(for item: TodoItem?, anchor: NSView) {
+        let date = item == nil ? draftDueDate : item?.dueAt
+        let picker = AgendaTimePicker(date: date, theme: theme)
+        picker.onChoose = { [weak self] date in
+            guard let self else { return }
+            self.pickerController.dismiss()
+            if let item {
+                self.todoStore.setDueDate(id: item.id, date: date)
+            } else {
+                self.draftDueDate = date
+                self.refreshDraftTime()
+                self.onRequestTextFocus?()
+                self.window?.makeFirstResponder(self.newTodoInput)
+            }
+        }
+        pickerController.show(content: picker, size: AgendaTimePicker.size, anchoredTo: anchor)
     }
 
     private func setupRightColumn() {
@@ -216,24 +258,37 @@ final class TodoView: FlippedView {
         let p = theme.palette
 
         // Left column styling
-        clearCompletedButton.isHidden = todoStore.completedCount == 0
+        let items = todoStore.visibleItems
+        let completed = items.filter(\.isCompleted).count
+        let dateFmt = DateFormatter()
+        dateFmt.dateFormat = "M月d日"
+        todayLabel = dateFmt.string(from: Date())
+        countLabel = "\(completed) / \(items.count)"
+        let count = todoStore.carryCount
+        carryButton.isHidden = count == 0
+        carryButton.titleText = "顺延 \(count)"
+        carryButton.style(theme, size: 9.5)
+        clearCompletedButton.isHidden = completed == 0
         clearCompletedButton.bgColor = p.cardBG
         clearCompletedButton.borderColor = p.border
         clearCompletedButton.textColor = p.secondaryText
+        clearCompletedButton.useOutline(p, darkRadius: 5, paperWidth: 1)
 
+        refreshDraftTime()
         newTodoInput.textColor = p.primaryText
         newTodoInput.placeholderAttributedString = NSAttributedString(
             string: "+ 添加一条今日计划…",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: p.mutedText]
         )
 
-        rebuildTodoRows()
+        rebuildTodoRows(items)
 
         // Right column styling
         toggleCreateCalButton.iconKind = isCreatingEvent ? .close : .plus
-        toggleCreateCalButton.bgColor = isCreatingEvent ? p.todoAccent : p.todoAccentSoft
-        toggleCreateCalButton.borderColor = isCreatingEvent ? p.todoAccent : p.todoAccentBorder
-        toggleCreateCalButton.textColor = isCreatingEvent ? p.checkMarkColor : (p.isDark ? .hex(0xA4D8C6) : .hex(0x2F5E4E))
+        toggleCreateCalButton.bgColor = isCreatingEvent ? p.todoAccent : (p.isDark ? p.todoAccentSoft : p.inputBG)
+        toggleCreateCalButton.borderColor = isCreatingEvent && p.isDark ? p.todoAccent : p.todoAccentBorder
+        toggleCreateCalButton.textColor = isCreatingEvent ? p.checkMarkColor : (p.isDark ? .hex(0xA4D8C6) : p.primaryText)
+        toggleCreateCalButton.useOutline(p, darkRadius: 6)
 
         let showCalList = !isCreatingEvent && calendarBridge.authState == .authorized && !calendarBridge.upcomingEvents.isEmpty
         calScrollView.isHidden = !showCalList
@@ -243,7 +298,8 @@ final class TodoView: FlippedView {
         calStateButton.isHidden = !showCalEmptyOrAuth
         calStateButton.bgColor = p.todoAccentSoft
         calStateButton.borderColor = p.todoAccentBorder
-        calStateButton.textColor = p.isDark ? .hex(0xA8DCCB) : .hex(0x2D5B4B)
+        calStateButton.textColor = p.isDark ? .hex(0xA8DCCB) : p.primaryText
+        calStateButton.useOutline(p, darkRadius: 7)
         switch calendarBridge.authState {
         case .notDetermined:
             calStateButton.titleText = "授权连接系统日历"
@@ -259,11 +315,10 @@ final class TodoView: FlippedView {
         needsDisplay = true
     }
 
-    private func rebuildTodoRows() {
+    private func rebuildTodoRows(_ items: [TodoItem]) {
         todoRowViews.forEach { $0.removeFromSuperview() }
         todoRowViews.removeAll()
 
-        let items = todoStore.visibleItems
         for item in items {
             let row = TodoRowView(item: item)
             let animProgress = currentStrikeProgress(for: item)
@@ -279,6 +334,9 @@ final class TodoView: FlippedView {
                     self.updateStrikeOverlayFrames()
                 }
             }
+            row.onSetTime = { [weak self] anchor in
+                self?.showTimePicker(for: item, anchor: anchor)
+            }
             row.onFocus = { [weak self] in
                 self?.onFocusTodo?(item)
             }
@@ -293,17 +351,22 @@ final class TodoView: FlippedView {
     }
 
     private func rebuildCalendarRows() {
+        // Adding a task should not remove a hovered row from under the pointer.
+        if calRowViews.map(\.event) == calendarBridge.upcomingEvents {
+            calRowViews.forEach { $0.update(theme: theme) }
+            return
+        }
         calRowViews.forEach { $0.removeFromSuperview() }
         calRowViews.removeAll()
 
         for event in calendarBridge.upcomingEvents {
             let row = CalendarEventRowView(event: event)
-            row.update(event: event, theme: theme)
+            row.update(theme: theme)
             row.onAddToToday = { [weak self] in
                 self?.todoStore.add(title: event.title)
             }
             row.onOpenInCalendar = { [weak self] in
-                self?.calendarBridge.openInCalendarApp(date: event.startDate)
+                self?.calendarBridge.openInCalendarApp(event)
             }
             calRowViews.append(row)
             calListDocument.addSubview(row)
@@ -342,7 +405,7 @@ final class TodoView: FlippedView {
             let sel = (idx < 3 && matchesQuick && dayDiff == idx) || (idx == 3 && !matchesQuick)
             btn.bgColor = sel ? p.todoAccentSoft : p.cardBG
             btn.borderColor = sel ? p.todoAccentBorder : p.border
-            btn.textColor = sel ? (p.isDark ? .hex(0xA4D8C6) : .hex(0x2D5B4B)) : p.secondaryText
+            btn.textColor = sel ? (p.isDark ? .hex(0xA4D8C6) : p.primaryText) : p.secondaryText
         }
 
         startTimeButton.titleText = String(format: "%02d:%02d", startMinutesOfDay / 60, startMinutesOfDay % 60)
@@ -355,7 +418,7 @@ final class TodoView: FlippedView {
 
         allDayButton.bgColor = isAllDay ? p.todoAccentSoft : p.cardBG
         allDayButton.borderColor = isAllDay ? p.todoAccentBorder : p.border
-        allDayButton.textColor = isAllDay ? (p.isDark ? .hex(0xA4D8C6) : .hex(0x2D5B4B)) : p.secondaryText
+        allDayButton.textColor = isAllDay ? (p.isDark ? .hex(0xA4D8C6) : p.primaryText) : p.secondaryText
 
         cancelEventButton.bgColor = p.cardBG
         cancelEventButton.borderColor = p.border
@@ -363,8 +426,13 @@ final class TodoView: FlippedView {
 
         saveEventButton.bgColor = p.todoAccent
         saveEventButton.hoverBGColor = p.todoAccent.blended(withFraction: 0.1, of: .black)
-        saveEventButton.borderColor = p.todoAccent
+        saveEventButton.borderColor = p.isDark ? p.todoAccent : p.border
         saveEventButton.textColor = p.checkMarkColor
+        for button in [dayBtn0, dayBtn1, dayBtn2, dayBtnCustom, startTimeButton, endTimeButton, allDayButton] {
+            button.useOutline(p, darkRadius: 6, paperWidth: 1)
+        }
+        cancelEventButton.useOutline(p, darkRadius: 7)
+        saveEventButton.useOutline(p, darkRadius: 7, paperShadow: 1)
 
         needsDisplay = true
     }
@@ -374,7 +442,7 @@ final class TodoView: FlippedView {
     private var leftColRect: CGRect {
         let padX: CGFloat = 15
         let gap: CGFloat = 15
-        let w = floor((bounds.width - padX * 2 - gap) * 0.56)
+        let w = floor((bounds.width - padX * 2 - gap) * (theme.palette.isDark ? 0.56 : 0.5))
         return CGRect(x: padX, y: 8, width: w, height: bounds.height - 18)
     }
 
@@ -390,7 +458,11 @@ final class TodoView: FlippedView {
         let l = leftColRect
         let r = rightColRect
 
-        clearCompletedButton.frame = CGRect(x: l.maxX - 68, y: l.minY, width: 32, height: 18)
+        let countWidth = ceil((countLabel as NSString).size(withAttributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)]).width) + 16
+        clearCompletedButton.frame = CGRect(x: l.maxX - countWidth - 32, y: l.minY, width: 32, height: 18)
+        let edge = clearCompletedButton.isHidden ? l.maxX - countWidth : clearCompletedButton.frame.minX - 3
+        carryButton.frame = CGRect(x:edge - 48, y:l.minY, width:48, height:18)
 
         let inputH: CGFloat = 27
         let listTop = l.minY + 23
@@ -399,7 +471,9 @@ final class TodoView: FlippedView {
         layoutTodoRows()
 
         let inputY = l.maxY - inputH
-        newTodoInput.frame = CGRect(x: l.minX + 9, y: inputY + 5, width: max(40, l.width - 54), height: 18)
+        let timeWidth: CGFloat = draftDueDate == nil ? 22 : 55
+        newTime.frame = CGRect(x: l.maxX - timeWidth - 5, y: inputY + 4, width: timeWidth, height: 19)
+        newTodoInput.frame = CGRect(x: l.minX + 9, y: inputY + 5, width: max(40, l.width - timeWidth - 21), height: 18)
 
         strikeOverlay.frame = todoScrollView.frame
 
@@ -446,8 +520,8 @@ final class TodoView: FlippedView {
 
     private func layoutTodoRows() {
         let width = max(60, todoScrollView.contentSize.width)
-        let rowH: CGFloat = 28
-        let gap: CGFloat = 5
+        let rowH: CGFloat = theme.palette.isDark ? 28 : 31
+        let gap: CGFloat = theme.palette.isDark ? 5 : 0
         var y: CGFloat = 0
         for row in todoRowViews {
             row.frame = CGRect(x: 0, y: y, width: width, height: rowH)
@@ -459,8 +533,8 @@ final class TodoView: FlippedView {
 
     private func layoutCalendarRows() {
         let width = max(60, calScrollView.contentSize.width)
-        let rowH: CGFloat = 43
-        let gap: CGFloat = 6
+        let rowH: CGFloat = theme.palette.isDark ? 43 : 46
+        let gap: CGFloat = theme.palette.isDark ? 6 : 0
         var y: CGFloat = 0
         for row in calRowViews {
             row.frame = CGRect(x: 0, y: y, width: width, height: rowH)
@@ -480,16 +554,27 @@ final class TodoView: FlippedView {
 
     override func draw(_ dirtyRect: NSRect) {
         let p = theme.palette
-        p.canvasBG.setFill()
-        bounds.fill()
+        if p.isDark {
+            p.canvasBG.setFill()
+            bounds.fill()
+        } else {
+            PaperAppearance.draw(in: bounds)
+        }
 
         let l = leftColRect
         let r = rightColRect
 
         // Center vertical divider
         let divX = l.maxX + (r.minX - l.maxX) / 2
-        p.divider.setFill()
-        CGRect(x: divX, y: l.minY + 4, width: 1, height: l.height - 8).fill()
+        (p.isDark ? p.divider : p.border).setFill()
+        let dividerWidth: CGFloat = p.isDark ? 1 : 2
+        CGRect(x: divX - dividerWidth / 2, y: l.minY + 4, width: dividerWidth, height: l.height - 8).fill()
+        if !p.isDark {
+            CGRect(x: l.minX, y: todoScrollView.frame.minY - 2, width: l.width, height: 2).fill()
+            if !isCreatingEvent && !calScrollView.isHidden {
+                CGRect(x: r.minX, y: calScrollView.frame.minY - 2, width: r.width, height: 2).fill()
+            }
+        }
 
         // Left header: 今日计划 + date + completion badge
         let titleAttrs: [NSAttributedString.Key: Any] = [
@@ -498,28 +583,29 @@ final class TodoView: FlippedView {
         ]
         ("今日计划" as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
 
-        let dateFmt = DateFormatter()
-        dateFmt.dateFormat = "M月d日"
-        let dateStr = dateFmt.string(from: Date())
         let subAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10, weight: .regular),
             .foregroundColor: p.mutedText
         ]
-        (dateStr as NSString).draw(at: CGPoint(x: l.minX + 56, y: l.minY + 3), withAttributes: subAttrs)
+        let headerEnd = !carryButton.isHidden ? carryButton.frame.minX : clearCompletedButton.frame.minX
+        if headerEnd > l.minX + 104 {
+            (todayLabel as NSString).draw(at: CGPoint(x: l.minX + 56, y: l.minY + 3), withAttributes: subAttrs)
+        }
 
-        let countText = "\(todoStore.completedCount) / \(todoStore.totalCount)"
+        let countText = countLabel
         let countAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
-            .foregroundColor: p.isDark ? NSColor.hex(0xA1D5C3) : NSColor.hex(0x3B6858)
+            .foregroundColor: p.isDark ? NSColor.hex(0xA1D5C3) : p.primaryText
         ]
         let cSize = (countText as NSString).size(withAttributes: countAttrs)
         let pillRect = CGRect(x: l.maxX - cSize.width - 12, y: l.minY + 1, width: cSize.width + 12, height: 16)
         p.todoAccentSoft.setFill()
-        NSBezierPath(roundedRect: pillRect, xRadius: 8, yRadius: 8).fill()
+        let badgeRadius: CGFloat = p.isDark ? 8 : 0
+        NSBezierPath(roundedRect: pillRect, xRadius: badgeRadius, yRadius: badgeRadius).fill()
         (countText as NSString).draw(at: CGPoint(x: pillRect.minX + 6, y: pillRect.minY + 1.5), withAttributes: countAttrs)
 
         // Left empty hint if no tasks yet
-        if todoStore.visibleItems.isEmpty {
+        if todoRowViews.isEmpty {
             let emptyAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 11, weight: .regular),
                 .foregroundColor: p.mutedText
@@ -531,18 +617,13 @@ final class TodoView: FlippedView {
 
         // Bottom input box shell
         let inputBox = CGRect(x: l.minX, y: l.maxY - 27, width: l.width, height: 27)
-        let inputPath = NSBezierPath(roundedRect: inputBox, xRadius: 8, yRadius: 8)
+        let inputRadius: CGFloat = p.isDark ? 8 : 0
+        let inputPath = NSBezierPath(roundedRect: inputBox, xRadius: inputRadius, yRadius: inputRadius)
         p.inputBG.setFill()
         inputPath.fill()
         p.border.setStroke()
-        inputPath.lineWidth = 1
+        inputPath.lineWidth = p.isDark ? 1 : 1.5
         inputPath.stroke()
-
-        let enterAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9, weight: .medium),
-            .foregroundColor: p.mutedText
-        ]
-        ("↵ 回车" as NSString).draw(at: CGPoint(x: inputBox.maxX - 36, y: inputBox.minY + 7), withAttributes: enterAttrs)
 
         // Right header: 近期日程 / 新建日历事件
         let rightTitle = isCreatingEvent ? "新建日历事件" : "近期日程"
@@ -553,19 +634,23 @@ final class TodoView: FlippedView {
             let statusText = shownCount > 0 ? "Mac 日历 · \(calendarBridge.upcomingEvents.count) 条" : "Mac 日历"
             let statusAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 9.5, weight: .medium),
-                .foregroundColor: p.isDark ? NSColor.hex(0x93BFA9) : NSColor.hex(0x477766)
+                .foregroundColor: p.isDark ? NSColor.hex(0x93BFA9) : p.mutedText
             ]
             let sSize = (statusText as NSString).size(withAttributes: statusAttrs)
             let sx = toggleCreateCalButton.frame.minX - sSize.width - 7
-            NSColor.hex(0x63BD93).setFill()
-            NSBezierPath(ovalIn: CGRect(x: sx - 9, y: r.minY + 6.5, width: 5, height: 5)).fill()
-            (statusText as NSString).draw(at: CGPoint(x: sx, y: r.minY + 3), withAttributes: statusAttrs)
+            let titleWidth = (rightTitle as NSString).size(withAttributes: titleAttrs).width
+            if sx > r.minX + titleWidth + 12 {
+                NSColor.hex(0x63BD93).setFill()
+                NSBezierPath(ovalIn: CGRect(x: sx - 9, y: r.minY + 6.5, width: 5, height: 5)).fill()
+                (statusText as NSString).draw(at: CGPoint(x: sx, y: r.minY + 3), withAttributes: statusAttrs)
+            }
         }
 
         // Right column empty / unauthorized placeholder card
         if !isCreatingEvent && calScrollView.isHidden {
             let box = calScrollView.frame
-            let boxPath = NSBezierPath(roundedRect: box, xRadius: 10, yRadius: 10)
+            let radius: CGFloat = p.isDark ? 10 : 0
+            let boxPath = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
             p.cardBG.setFill()
             boxPath.fill()
             p.border.setStroke()
@@ -611,19 +696,21 @@ final class TodoView: FlippedView {
         // Right column inline event creator background & time readout
         if isCreatingEvent {
             let box = createFormContainer.frame
-            let cardPath = NSBezierPath(roundedRect: box, xRadius: 10, yRadius: 10)
+            let radius: CGFloat = p.isDark ? 10 : 0
+            let fieldRadius: CGFloat = p.isDark ? 7 : 0
+            let cardPath = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
             p.inputBG.setFill()
             cardPath.fill()
             p.todoAccentBorder.setStroke()
-            cardPath.lineWidth = 1.1
+            cardPath.lineWidth = p.isDark ? 1.1 : 2
             cardPath.stroke()
 
             // Title input field outline
             let titleFieldBox = CGRect(x: box.minX + 9, y: box.minY + 9, width: box.width - 18, height: 25)
             p.cardBG.setFill()
-            NSBezierPath(roundedRect: titleFieldBox, xRadius: 7, yRadius: 7).fill()
+            NSBezierPath(roundedRect: titleFieldBox, xRadius: fieldRadius, yRadius: fieldRadius).fill()
             p.border.setStroke()
-            let tfPath = NSBezierPath(roundedRect: titleFieldBox, xRadius: 7, yRadius: 7)
+            let tfPath = NSBezierPath(roundedRect: titleFieldBox, xRadius: fieldRadius, yRadius: fieldRadius)
             tfPath.lineWidth = 1
             tfPath.stroke()
 
@@ -661,6 +748,7 @@ final class TodoView: FlippedView {
     // MARK: - Frog Strikethrough Animation Pipeline
 
     private func startStrikeAnimation(for itemID: UUID) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         activeStrikeAnimations[itemID] = StrikeAnimState(startTime: ProcessInfo.processInfo.systemUptime)
         if strikeAnimTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
@@ -698,15 +786,14 @@ final class TodoView: FlippedView {
         guard item.isCompleted else { return 0 }
         guard let anim = activeStrikeAnimations[item.id] else { return 1 }
         let raw = min(1, max(0, (ProcessInfo.processInfo.systemUptime - anim.startTime) / StrikeAnimState.duration))
-        // Smooth cubic ease-out
-        return CGFloat(1 - pow(1 - raw, 3))
+        return CGFloat(raw * raw * (3 - 2 * raw))
     }
 
     private func updateStrikeOverlayFrames() {
         var frames: [FrogStrikeFrame] = []
         for row in todoRowViews {
             guard activeStrikeAnimations[row.item.id] != nil else { continue }
-            let progress = currentStrikeProgress(for: row.item)
+            let progress = row.strikeProgress
             let localLine = row.strikethroughLinePoints()
             let startInOverlay = strikeOverlay.convert(localLine.start, from: row)
             let endInOverlay = strikeOverlay.convert(localLine.end, from: row)
@@ -834,24 +921,88 @@ final class TodoView: FlippedView {
     }
 }
 
-/// Reserved transparent overlay above the To-Do list synced 1:1 to every active strikethrough animation.
-/// TODO: Replace the subtle sparkle tip with the running naifrog pixel animation sprite once designed.
-private final class FrogStrikeOverlayView: FlippedView {
+/// The pencil tip follows the exact text baseline used by TodoRowView.
+final class FrogStrikeOverlayView: FlippedView {
     var activeFrames: [FrogStrikeFrame] = []
     var accentColor: NSColor = .hex(0xF4C858)
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard !activeFrames.isEmpty else { return }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(to: bounds)
         for frame in activeFrames {
-            let tip = frame.currentTip
-            let alpha = 1 - max(0, (frame.progress - 0.85) / 0.15)
-            accentColor.withAlphaComponent(0.95 * alpha).setFill()
-            CGRect(x: tip.x - 2, y: tip.y - 2, width: 4, height: 4).fill()
-            NSColor.hex(0xFFF9DE, alpha: 0.9 * alpha).setFill()
-            CGRect(x: tip.x - 0.8, y: tip.y - 4, width: 1.6, height: 8).fill()
+            let alpha = min(1, frame.progress * 14, (1 - frame.progress) * 8)
+            guard alpha > 0 else { continue }
+            let distance = frame.currentTip.x - frame.lineStart.x
+            let swing = sin(distance * .pi / 17)
+            let bounce = abs(swing) * 1.5
+            ctx.saveGState()
+            ctx.translateBy(x: frame.currentTip.x, y: frame.currentTip.y)
+            ctx.setAlpha(alpha)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            ctx.setLineCap(.round)
+            let outline = NSColor.hex(0x603715)
+            let gold = NSColor.hex(0xFAC04A)
+            func line(_ a: CGPoint, _ b: CGPoint, _ width: CGFloat, _ color: NSColor) {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.move(to: a)
+                ctx.addLine(to: b)
+                ctx.strokePath()
+            }
+            func oval(_ x:CGFloat, _ y:CGFloat, _ w:CGFloat, _ h:CGFloat, _ fill:NSColor, border:Bool = false) {
+                let box = CGRect(x:x-w/2, y:y-h/2, width:w, height:h)
+                ctx.setFillColor(fill.cgColor)
+                ctx.fillEllipse(in:box)
+                if border {
+                    ctx.setStrokeColor(outline.cgColor)
+                    ctx.setLineWidth(0.95)
+                    ctx.strokeEllipse(in:box)
+                }
+            }
+            for side: CGFloat in [-1, 1] {
+                let stride = side * swing
+                let hip = CGPoint(x:-5 + side, y:5-bounce)
+                let foot = CGPoint(x:-5 + stride*6, y:10-3*max(0,-stride)-bounce)
+                line(hip,foot,3.9,outline)
+                line(hip,foot,2,side < 0 ? gold : NSColor.hex(0xCF8324))
+            }
+            oval(-5, 1-bounce, 13, 14, gold, border:true)
+            oval(-3, 2-bounce, 8, 9, .hex(0xFFDBAB))
+            oval(-3, -5-bounce, 12, 10, gold, border:true)
+            oval(-1, -6-bounce, 5, 5, .hex(0x869C39))
+            oval(-0.6, -6-bounce, 2.8, 3.1, .hex(0x302012))
+            oval(-1, -6.5-bounce, 1, 1, .white)
+            line(CGPoint(x:-1,y:-2-bounce),CGPoint(x:2,y:-2-bounce),1,outline)
+            let hand = CGPoint(x:-8 + swing*3, y:3-bounce)
+            line(CGPoint(x:-7,y:0-bounce), hand, 3.8, outline)
+            line(CGPoint(x:-7,y:0-bounce), hand, 2.1, gold)
+            let pencil = CGPoint(x:6, y:-6-bounce)
+            line(.zero, pencil, 3.2, outline)
+            line(CGPoint(x:1,y:-1), pencil, 1.6, accentColor)
+            oval(2, -1-bounce/2, 3.5, 3.5, gold, border:true)
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
         }
+    }
+}
+
+private extension StyledPillButton {
+    func styleDueDate(_ date: Date?, theme: AppTheme) {
+        let p = theme.palette
+        let overdue = date.map { $0 <= Date() } ?? false
+        iconKind = .bell
+        titleText = date.map(AgendaAlert.clock) ?? ""
+        font = .monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        bgColor = overdue ? (p.isDark ? .hex(0x59341D) : .hex(0xFFE0BF)) : (date == nil ? p.cardBG : p.focusAccentSoft)
+        textColor = overdue ? (p.isDark ? .hex(0xFFBF85) : .hex(0x8A400E)) : p.primaryText
+        borderColor = p.border
+        useOutline(p, darkRadius: 5, paperWidth: 1)
+        toolTip = date.map { $0.formatted(date: .abbreviated, time: .shortened) + " · 修改或清除提醒" } ?? "设置计划完成时间"
+        setAccessibilityLabel(toolTip)
     }
 }
 
@@ -859,10 +1010,12 @@ private final class TodoRowView: FlippedView {
     let item: TodoItem
     var onToggle: (() -> Void)?
     var onFocus: (() -> Void)?
+    var onSetTime: ((NSView) -> Void)?
+    private let timeButton = StyledPillButton()
     var onDelete: (() -> Void)?
 
     private var theme: AppTheme = .darkNotch
-    private var strikeProgress: CGFloat = 0
+    private(set) var strikeProgress: CGFloat = 0
     private var isAnimatingStrike = false
     private var hovered = false { didSet { updateHoverControls(); needsDisplay = true } }
     private var tracking: NSTrackingArea?
@@ -874,6 +1027,11 @@ private final class TodoRowView: FlippedView {
         self.item = item
         super.init(frame: .zero)
 
+        timeButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.onSetTime?(self.timeButton)
+        }
+        addSubview(timeButton)
         focusButton.iconKind = .clock
         focusButton.titleText = "专注"
         focusButton.font = .systemFont(ofSize: 9.2, weight: .semibold)
@@ -898,15 +1056,22 @@ private final class TodoRowView: FlippedView {
         self.strikeProgress = strikeProgress
         self.isAnimatingStrike = isAnimatingStrike
         let p = theme.palette
+        refreshTime()
         focusButton.bgColor = p.focusAccentSoft
         focusButton.borderColor = p.focusAccentBorder
-        focusButton.textColor = p.isDark ? p.focusAccent : .hex(0x8F640F)
+        focusButton.textColor = p.isDark ? p.focusAccent : p.primaryText
+        focusButton.useOutline(p, darkRadius: 5, paperWidth: 1)
 
         deleteButton.bgColor = p.cardHoverBG
         deleteButton.borderColor = p.border
         deleteButton.textColor = p.secondaryText
+        deleteButton.useOutline(p, darkRadius: 5, paperWidth: 1)
         updateHoverControls()
         needsDisplay = true
+    }
+
+    func refreshTime() {
+        timeButton.styleDueDate(item.dueAt, theme: theme)
     }
 
     func updateStrikeProgress(_ progress: CGFloat, isAnimating: Bool) {
@@ -915,9 +1080,14 @@ private final class TodoRowView: FlippedView {
         needsDisplay = true
     }
 
+    private var titleWidth: CGFloat {
+        let edge = [focusButton, deleteButton, timeButton].first { !$0.isHidden }?.frame.minX
+        return max(20, (edge.map { $0 - 4 } ?? (bounds.width - 10)) - 29)
+    }
+
     func strikethroughLinePoints() -> (start: CGPoint, end: CGPoint) {
         let textX: CGFloat = 29
-        let maxTextW = max(20, bounds.width - textX - 12)
+        let maxTextW = titleWidth
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11.2, weight: .regular)]
         let measured = min(maxTextW, (item.title as NSString).size(withAttributes: attrs).width)
         let midY = bounds.midY
@@ -926,7 +1096,7 @@ private final class TodoRowView: FlippedView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
+        guard tracking == nil else { return } // .inVisibleRect follows resizing and scrolling.
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -939,6 +1109,7 @@ private final class TodoRowView: FlippedView {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        if !timeButton.isHidden && timeButton.frame.contains(pt) { return }
         if !focusButton.isHidden && focusButton.frame.contains(pt) { return }
         if !deleteButton.isHidden && deleteButton.frame.contains(pt) { return }
         onToggle?()
@@ -946,11 +1117,16 @@ private final class TodoRowView: FlippedView {
 
     override func layout() {
         super.layout()
-        deleteButton.frame = CGRect(x: bounds.width - 24, y: (bounds.height - 18) / 2, width: 18, height: 18)
-        focusButton.frame = CGRect(x: deleteButton.frame.minX - 48, y: (bounds.height - 18) / 2, width: 44, height: 18)
+        // Keep the time label stationary while the other hover actions appear to its left.
+        let w: CGFloat = item.dueAt == nil ? 22 : 55
+        timeButton.frame = CGRect(x: bounds.width - w - 5, y: (bounds.height - 18) / 2, width: w, height: 18)
+        let right = item.isCompleted ? bounds.width - 5 : timeButton.frame.minX - 4
+        deleteButton.frame = CGRect(x: right - 18, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        focusButton.frame = CGRect(x: deleteButton.frame.minX - 45, y: (bounds.height - 18) / 2, width: 41, height: 18)
     }
 
     private func updateHoverControls() {
+        timeButton.isHidden = item.isCompleted || (!hovered && item.dueAt == nil)
         focusButton.isHidden = !hovered || item.isCompleted
         deleteButton.isHidden = !hovered
     }
@@ -960,7 +1136,12 @@ private final class TodoRowView: FlippedView {
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: rect, xRadius: 7.5, yRadius: 7.5)
 
-        if isAnimatingStrike {
+        if !p.isDark {
+            (isAnimatingStrike ? p.focusAccentSoft : (hovered ? p.cardHoverBG : p.cardBG)).setFill()
+            bounds.fill()
+            p.divider.setFill()
+            CGRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+        } else if isAnimatingStrike {
             p.focusAccentSoft.setFill()
             path.fill()
             p.focusAccentBorder.setStroke()
@@ -969,19 +1150,27 @@ private final class TodoRowView: FlippedView {
             path.fill()
             p.border.setStroke()
         } else {
-            (p.isDark ? NSColor.white.withAlphaComponent(0.028) : p.cardBG).setFill()
+            NSColor.white.withAlphaComponent(0.028).setFill()
             path.fill()
-            (p.isDark ? NSColor.white.withAlphaComponent(0.04) : p.border.withAlphaComponent(0.8)).setStroke()
+            NSColor.white.withAlphaComponent(0.04).setStroke()
         }
-        path.lineWidth = 1
-        path.stroke()
+        if p.isDark {
+            path.lineWidth = 1
+            path.stroke()
+        }
 
         // Checkbox
         let chkRect = CGRect(x: 8, y: (bounds.height - 14) / 2, width: 14, height: 14)
-        let chkPath = NSBezierPath(roundedRect: chkRect, xRadius: 4, yRadius: 4)
+        let checkRadius: CGFloat = p.isDark ? 4 : 0
+        let chkPath = NSBezierPath(roundedRect: chkRect, xRadius: checkRadius, yRadius: checkRadius)
         if item.isCompleted {
             (isAnimatingStrike ? p.focusAccent : p.todoAccent).setFill()
             chkPath.fill()
+            if !p.isDark {
+                p.border.setStroke()
+                chkPath.lineWidth = 1.5
+                chkPath.stroke()
+            }
             if let cg = NSGraphicsContext.current?.cgContext {
                 cg.saveGState()
                 cg.setStrokeColor(p.checkMarkColor.cgColor)
@@ -997,15 +1186,14 @@ private final class TodoRowView: FlippedView {
         } else {
             (p.isDark ? NSColor.clear : p.inputBG).setFill()
             chkPath.fill()
-            (p.isDark ? NSColor.hex(0x5E584E) : NSColor.hex(0xB5A693)).setStroke()
+            (p.isDark ? NSColor.hex(0x5E584E) : p.border).setStroke()
             chkPath.lineWidth = 1.3
             chkPath.stroke()
         }
 
         // Task text
-        let rightPad: CGFloat = hovered ? (item.isCompleted ? 28 : 78) : 10
         let textX: CGFloat = 29
-        let textW = max(20, bounds.width - textX - rightPad)
+        let textW = titleWidth
         let textColor: NSColor
         if item.isCompleted {
             textColor = isAnimatingStrike ? p.secondaryText : p.mutedText
@@ -1045,7 +1233,15 @@ private final class CalendarEventRowView: FlippedView {
     var onOpenInCalendar: (() -> Void)?
 
     private var theme: AppTheme = .darkNotch
-    private var hovered = false { didSet { addTodayButton.isHidden = !hovered; needsDisplay = true } }
+    private var badge: (text: String, style: CalendarEventItem.DayStyle) = ("", .later)
+    private var timeLabel = ""
+    private var hovered = false {
+        didSet {
+            guard oldValue != hovered else { return }
+            addTodayButton.alphaValue = hovered ? 1 : 0
+            needsDisplay = true
+        }
+    }
     private var tracking: NSTrackingArea?
     private let addTodayButton = StyledPillButton()
 
@@ -1055,7 +1251,7 @@ private final class CalendarEventRowView: FlippedView {
         addTodayButton.titleText = "+ 今日"
         addTodayButton.font = .systemFont(ofSize: 8.8, weight: .semibold)
         addTodayButton.cornerRadius = 5
-        addTodayButton.isHidden = true
+        addTodayButton.alphaValue = 0
         addTodayButton.onClick = { [weak self] in self?.onAddToToday?() }
         addSubview(addTodayButton)
     }
@@ -1063,18 +1259,21 @@ private final class CalendarEventRowView: FlippedView {
     required init?(coder: NSCoder) { nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func update(event: CalendarEventItem, theme: AppTheme) {
+    func update(theme: AppTheme) {
         self.theme = theme
+        badge = event.relativeDayBadge
+        timeLabel = event.timeText
         let p = theme.palette
         addTodayButton.bgColor = p.todoAccentSoft
         addTodayButton.borderColor = p.todoAccentBorder
-        addTodayButton.textColor = p.isDark ? .hex(0xA6D9C7) : .hex(0x2D5B4B)
+        addTodayButton.textColor = p.isDark ? .hex(0xA6D9C7) : p.primaryText
+        addTodayButton.useOutline(p, darkRadius: 5, paperWidth: 1)
         needsDisplay = true
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
+        guard tracking == nil else { return } // .inVisibleRect follows resizing and scrolling.
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -1087,7 +1286,7 @@ private final class CalendarEventRowView: FlippedView {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if !addTodayButton.isHidden && addTodayButton.frame.contains(pt) { return }
+        if hovered && addTodayButton.frame.contains(pt) { return }
         onOpenInCalendar?()
     }
 
@@ -1101,17 +1300,28 @@ private final class CalendarEventRowView: FlippedView {
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: rect, xRadius: 8.5, yRadius: 8.5)
         (hovered ? p.cardHoverBG : p.cardBG).setFill()
-        path.fill()
-        p.border.setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        if p.isDark {
+            path.fill()
+            p.border.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+        } else {
+            bounds.fill()
+            p.divider.setFill()
+            CGRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+        }
 
         // Left calendar color bar
         event.calendarColor.setFill()
-        NSBezierPath(roundedRect: CGRect(x: 1, y: 6, width: 3, height: bounds.height - 12), xRadius: 1.5, yRadius: 1.5).fill()
+        if p.isDark {
+            NSBezierPath(roundedRect: CGRect(x: 1, y: 6, width: 3, height: bounds.height - 12), xRadius: 1.5, yRadius: 1.5).fill()
+        } else {
+            NSBezierPath(ovalIn: CGRect(x: 5, y: 13, width: 4, height: 4)).fill()
+        }
 
         // Event title
-        let titleRightPad: CGFloat = hovered ? 46 : 8
+        let titleRightPad: CGFloat = 46
+        let contentX: CGFloat = p.isDark ? 10 : 14
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let titleAttrs: [NSAttributedString.Key: Any] = [
@@ -1119,38 +1329,43 @@ private final class CalendarEventRowView: FlippedView {
             .foregroundColor: p.primaryText,
             .paragraphStyle: style
         ]
-        (event.title as NSString).draw(in: CGRect(x: 10, y: 6, width: max(20, bounds.width - 10 - titleRightPad), height: 15),
+        (event.title as NSString).draw(in: CGRect(x: contentX, y: 6,
+                                                   width: max(20, bounds.width - contentX - titleRightPad), height: 15),
                                        withAttributes: titleAttrs)
 
         // Relative day chip + time
-        let badge = event.relativeDayBadge
         let chipBG: NSColor
         let chipFG: NSColor
         switch badge.style {
         case .today:
-            chipBG = NSColor.hex(0x5B9CF6, alpha: p.isDark ? 0.18 : 0.14)
-            chipFG = p.isDark ? .hex(0x8BBAF9) : .hex(0x2F66B8)
+            chipBG = p.isDark ? .hex(0x5B9CF6, alpha: 0.18) : .hex(0xF9E8A8)
+            chipFG = p.isDark ? .hex(0x8BBAF9) : p.primaryText
         case .tomorrow:
-            chipBG = NSColor.hex(0xF08A5D, alpha: p.isDark ? 0.18 : 0.15)
-            chipFG = p.isDark ? .hex(0xF3AA86) : .hex(0xB9552A)
+            chipBG = p.isDark ? .hex(0xF08A5D, alpha: 0.18) : p.todoAccentSoft
+            chipFG = p.isDark ? .hex(0xF3AA86) : p.primaryText
         case .later:
             chipBG = p.todoAccentSoft
-            chipFG = p.isDark ? .hex(0x9BD0BE) : .hex(0x3B6858)
+            chipFG = p.isDark ? .hex(0x9BD0BE) : p.primaryText
         }
         let chipAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 8.8, weight: .bold),
             .foregroundColor: chipFG
         ]
         let chipSize = (badge.text as NSString).size(withAttributes: chipAttrs)
-        let chipRect = CGRect(x: 10, y: 23.5, width: chipSize.width + 8, height: 13.5)
+        let chipW = chipSize.width + 8
+        let chipX = p.isDark ? 10 : bounds.maxX - chipW - 7
+        let chipY: CGFloat = p.isDark ? 23.5 : 25
+        let chipRect = CGRect(x: chipX, y: chipY, width: chipW, height: 13.5)
         chipBG.setFill()
-        NSBezierPath(roundedRect: chipRect, xRadius: 3.5, yRadius: 3.5).fill()
+        let chipRadius: CGFloat = p.isDark ? 3.5 : 0
+        NSBezierPath(roundedRect: chipRect, xRadius: chipRadius, yRadius: chipRadius).fill()
         (badge.text as NSString).draw(at: CGPoint(x: chipRect.minX + 4, y: chipRect.minY + 1), withAttributes: chipAttrs)
 
         let timeAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular),
             .foregroundColor: p.secondaryText
         ]
-        (event.timeText as NSString).draw(at: CGPoint(x: chipRect.maxX + 5, y: 24), withAttributes: timeAttrs)
+        (timeLabel as NSString).draw(at: CGPoint(x: p.isDark ? chipRect.maxX + 5 : contentX, y: 24),
+                                         withAttributes: timeAttrs)
     }
 }
