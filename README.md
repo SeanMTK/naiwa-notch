@@ -1,6 +1,38 @@
 # 奶蛙小屋 (naiwa-notch)
 
+**简体中文** · [English](README.en.md)
+
 一只住在 macOS 刘海里的 2D 像素风学习陪伴小应用。默认收起时在刘海左端探出小脑袋，鼠标悬停即可向下展开横向小房间，陪你专注、管理待办与系统日历，并按时提醒喝水与活动。
+
+## 48 秒宣传片
+
+[![奶蛙跑出 Mac 刘海，伸手敲屏幕。点击打开宣传片。](docs/media/naifrog-trailer-cover.png)](docs/media/naifrog-trailer.mp4)
+
+[打开宣传片](docs/media/naifrog-trailer.mp4) · [下载 MP4](https://raw.githubusercontent.com/xuyanggao81-gif/naiwa-notch/main/docs/media/naifrog-trailer.mp4)
+
+跟奶蛙过一天。从离席后敲两下屏幕、接水后回头确认，到划掉待办、专注结束开合跳，再到切进深色小屋上床睡觉。打开声音可以听到原创配乐和两声敲击。
+
+## 快速开始
+
+奶蛙支持 **macOS 13 或更高版本**，可在 Apple Silicon 和 Intel Mac 上从源码构建。带刘海和无刘海的屏幕均可使用。安装 Xcode Command Line Tools 后，在终端运行：
+
+```bash
+git clone https://github.com/xuyanggao81-gif/naiwa-notch.git
+cd naiwa-notch
+./build-app.sh
+open build/奶蛙.app
+```
+
+启动后，把鼠标移到屏幕顶部的奶蛙头像上展开小屋。右上角齿轮打开设置，也可从 macOS 菜单栏的奶蛙图标进入。
+
+| 想体验什么 | 从哪里开始 |
+| --- | --- |
+| 喝水和举哑铃 | 点饮水机或哑铃架，再到左上角铃铛页设置定时提醒 |
+| 专注和庆祝 | 点电脑桌开始计时，或从菜单栏选「试播专注庆祝」 |
+| 久置提醒 | 在「设置 → 陪伴与作息」点「试播一次」看奶蛙敲屏幕 |
+| 深色小屋 | 在「设置 → 通用与外观」切到「深色刘海」 |
+| 待办和日程 | 点左上角待办按钮，本机日历功能按需授权 |
+| 音乐与天气 | 点左上角音符控制音乐，在设置里选择城市后点窗户查看天气 |
 
 ## 核心特性
 
@@ -50,17 +82,16 @@
 - 「敲玻璃静音」默认关闭。打开后保留动作与像素波纹，仅关闭两声轻敲，不改变音乐、其他提醒或系统通知声音。
 - 「试播一次」可直接观看一轮演出，约 8.5 秒后返回该设置页。试播遵循当前静音设置，无需开启久置监控。
 
-## 本地构建与运行
-
-需要 macOS 13.0+ 与 Xcode Command Line Tools：
+## 本地检查与宣传片制作
 
 ```bash
-chmod +x build-app.sh
-./build-app.sh
-open build/奶蛙.app
+./Tests/run-tests.sh
+./Tests/preview-milano.sh
 ```
 
-运行 `./Tests/run-tests.sh` 可用隔离数据验证专注和短休、开合跳、睡眠时段、顺延、交互热区、久置与解锁衔接、提醒调度、待办存储、天气解析、音乐状态和播控交互，无需连接个人日历或联网。
+测试使用隔离数据，覆盖计时、作息、久置提醒、待办与日程调度、天气解析和音乐控制，无需连接个人日历或联网。小屋预览会将三档窗口尺寸的校样写入 `build/`。
+
+宣传片调用项目里的角色、场景及动作渲染器，待办和音乐使用演示数据。分镜、拟音和重新导出的方法见 [宣传片制作说明](Promo/README.md)。
 
 ## 目录结构
 
@@ -93,6 +124,8 @@ open build/奶蛙.app
 │   ├── CalendarBridge.swift
 │   └── ReminderManager.swift
 ├── Vendor/MediaRemoteAdapter/ # 系统播放信息适配器源码
+├── Promo/                   # 宣传片分镜、原创配乐与导出程序
+├── Tests/                   # 自动化测试与小屋预览
 ├── Art/                     # 场景原画、角色参考与产品概念稿
 ├── build-app.sh             # 一键编译打包脚本
 ├── 产品想法.md               # 详细产品设计与演进记录
