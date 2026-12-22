@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -euxo pipefail
 [[ "$GITHUB_ACTIONS" == true ]]
 cd "$RUNNER_TEMP"
 curl -fsSL --retry 3 https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.1/Naifrog-universal.dmg -o old.dmg
@@ -26,7 +26,9 @@ mkdir -p "$data"
 echo '[{"id":"26A824C3-50A4-4A28-AF09-9E2AC75FD978","title":"Upgrade fixture","isCompleted":false,"createdAt":800000000,"dayKey":"2026-12-22"}]' > "$data/todos.json"
 open "$app"
 sleep 5
-old=$(pgrep -x Naifrog | head -1)
+ps -axo pid,comm | grep -i Naifrog || true
+old=$(pgrep -f "/Contents/MacOS/Naifrog" | head -1)
+echo "Old process $old"
 Check.app/Contents/MacOS/Check &
 probe=$!
 for i in {1..120}; do
@@ -37,7 +39,7 @@ done
 sleep 8
 [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "0.2.2" ]]
 codesign --verify --deep --strict "$app"
-new=$(pgrep -x Naifrog | head -1)
+new=$(pgrep -f "/Contents/MacOS/Naifrog" | head -1)
 [[ "$old" != "$new" ]]
 grep -q 'Upgrade fixture' "$data/todos.json"
 [[ "$(defaults read local.naifrog.room naifrogLanguage)" == en ]]
