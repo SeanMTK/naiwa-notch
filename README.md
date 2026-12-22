@@ -6,11 +6,21 @@
 
 ## 下载 Mac 版
 
-**[下载奶蛙 v0.2.0（DMG）](https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.0/Naifrog-0.2.0-universal.dmg)** · [发布说明](https://github.com/xuyanggao81-gif/naiwa-notch/releases/tag/v0.2.0)
+**[下载 Mac 通用版（DMG）](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-universal.dmg)** · [发布说明](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest)
 
 需要 macOS 13 或更新版本。安装包同时支持 Apple Silicon 和 Intel Mac，内含简体中文和 English。打开 DMG 后，把「奶蛙」拖到「应用程序」。在「设置 → 通用与外观 → 语言」切换语言，重启应用后生效。
 
 这是尚未通过 Apple 公证的公开测试版。如果首次打开时 macOS 提示无法验证开发者，请查看 [Apple 的说明](https://support.apple.com/guide/mac-help/mh40616/mac)。
+
+**从 v0.2.0 升级**时，请先退出奶蛙，再把新版拖到「应用程序」覆盖旧版。自 v0.2.1 起，可在「设置 → 软件更新」查看版本、检查更新、关闭自动检查或浏览历史版本。
+
+## Windows 预览版
+
+**[下载 Windows 10/11 x64 安装包（EXE）](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-Windows-x64.exe)**
+
+安装后从开始菜单打开 Naifrog。鼠标移到主屏幕顶部的奶蛙即可展开。点电脑桌开始专注，点哑铃运动，点饮水机喝水，点床睡觉。设置里可调提醒间隔、主题、语言和更新，右键托盘图标可退出。支持本地待办、专注庆祝和提醒后瞥眼确认。日历同步、实时天气、音乐控制和离席敲屏目前仅限 Mac。Windows 安装包尚无 Authenticode 签名，系统可能提示未知发布者。
+
+两端默认通过 GitHub Pages 自动检查更新，安装前会询问，并校验更新源和安装包的签名。首次下载可核对发布页的 SHA256SUMS。[构建与发布指南](docs/RELEASING.md) 包含自动发布步骤。下方宣传片与功能详解以 Mac 版为准。
 
 ## 48 秒宣传片
 

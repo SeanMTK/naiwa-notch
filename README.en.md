@@ -6,11 +6,21 @@ Naifrog is a pixel-art companion that lives in your Mac's notch. Hover over its 
 
 ## Download for Mac
 
-**[Download Naifrog v0.2.0 (DMG)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.0/Naifrog-0.2.0-universal.dmg)** · [Release notes](https://github.com/xuyanggao81-gif/naiwa-notch/releases/tag/v0.2.0)
+**[Download for Mac (DMG)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-universal.dmg)** · [Release notes](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest)
 
 Requires macOS 13 or later. The universal installer supports Apple Silicon and Intel Macs and includes Simplified Chinese and English. Open the DMG and drag Naifrog (奶蛙) into Applications. To switch languages, use **Settings → General → Language** and restart the app.
 
 This public beta has yet to be notarized by Apple. If macOS cannot verify the developer on first launch, see [Apple’s instructions](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+**Upgrading from v0.2.0?** Quit Naifrog and replace the old copy in Applications once. Starting with v0.2.1, Settings → Updates lets you check for releases, turn off automatic checks or view release history.
+
+## Windows preview
+
+**[Download for Windows 10/11 x64 (EXE)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-Windows-x64.exe)**
+
+Run the installer and launch Naifrog from Start. Hover over the frog at the top of the primary display. Click the desk for focus, the weights for exercise, the water cooler for a drink or the bed for a nap. Use Settings for reminders, dark mode, English and updates. The tray icon also provides an exit menu. This preview supports local tasks and focus celebrations. Calendar sync, live weather, music controls and the away animation are currently Mac-only. Windows may warn about an unknown publisher because this installer lacks an Authenticode signature.
+
+Both apps check GitHub Pages automatically by default and ask before installing updates. They verify signed feeds and packages. First-time downloads can be checked against SHA256SUMS on the release page. See the [release guide](docs/RELEASING.md) for the build workflow. The trailer and feature guide below show the Mac edition.
 
 ## Watch the 48-second trailer
 
