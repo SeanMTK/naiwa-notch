@@ -29,7 +29,7 @@ sleep 5
 ps -axo pid,comm | grep -i Naifrog || true
 old=$(pgrep -f "/Contents/MacOS/Naifrog" | head -1)
 echo "Old process $old"
-Check.app/Contents/MacOS/Check &
+Check.app/Contents/MacOS/Check "$app" &
 probe=$!
 for i in {1..120}; do
   if [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" || true)" == "0.2.2" ]]; then break; fi
