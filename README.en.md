@@ -4,6 +4,14 @@
 
 Naifrog is a pixel-art companion that lives in your Mac's notch. Hover over its head to open a tiny room where you can start a focus session, check your tasks, or send the frog over to the water cooler. Macs without a physical notch get a virtual one.
 
+## Download for Mac
+
+**[Download Naifrog v0.2.0 (DMG)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.0/Naifrog-0.2.0-universal.dmg)** · [Release notes](https://github.com/xuyanggao81-gif/naiwa-notch/releases/tag/v0.2.0)
+
+Requires macOS 13 or later. The universal installer supports Apple Silicon and Intel Macs and includes Simplified Chinese and English. Open the DMG and drag Naifrog (奶蛙) into Applications. To switch languages, use **Settings → General → Language** and restart the app.
+
+This public beta has yet to be notarized by Apple. If macOS cannot verify the developer on first launch, see [Apple’s instructions](https://support.apple.com/guide/mac-help/mh40616/mac).
+
 ## Watch the 48-second trailer
 
 https://github.com/user-attachments/assets/276bbe92-34e5-4ce5-8602-f472ebc19269
@@ -12,7 +20,7 @@ https://github.com/user-attachments/assets/276bbe92-34e5-4ce5-8602-f472ebc19269
 
 See Naifrog tap the glass, take a sip and glance back at you, cross off a task, celebrate a focus session, and tuck itself into bed in the dark room. Turn on the sound for the original score and the two knocks.
 
-## Quick start
+## Build from Source
 
 Build from source on **macOS 13 or later**, on either Apple Silicon or Intel. Install the Xcode Command Line Tools, then run:
 

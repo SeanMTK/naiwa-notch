@@ -4,6 +4,14 @@
 
 一只住在 macOS 刘海里的 2D 像素风学习陪伴小应用。默认收起时在刘海左端探出小脑袋，鼠标悬停即可向下展开横向小房间，陪你专注、管理待办与系统日历，并按时提醒喝水与活动。
 
+## 下载 Mac 版
+
+**[下载奶蛙 v0.2.0（DMG）](https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.0/Naifrog-0.2.0-universal.dmg)** · [发布说明](https://github.com/xuyanggao81-gif/naiwa-notch/releases/tag/v0.2.0)
+
+需要 macOS 13 或更新版本。安装包同时支持 Apple Silicon 和 Intel Mac，内含简体中文和 English。打开 DMG 后，把「奶蛙」拖到「应用程序」。在「设置 → 通用与外观 → 语言」切换语言，重启应用后生效。
+
+这是尚未通过 Apple 公证的公开测试版。如果首次打开时 macOS 提示无法验证开发者，请查看 [Apple 的说明](https://support.apple.com/guide/mac-help/mh40616/mac)。
+
 ## 48 秒宣传片
 
 https://github.com/user-attachments/assets/276bbe92-34e5-4ce5-8602-f472ebc19269
@@ -12,7 +20,7 @@ https://github.com/user-attachments/assets/276bbe92-34e5-4ce5-8602-f472ebc19269
 
 跟奶蛙过一天。从离席后敲两下屏幕、接水后回头确认，到划掉待办、专注结束开合跳，再到切进深色小屋上床睡觉。打开声音可以听到原创配乐和两声敲击。
 
-## 快速开始
+## 从源码构建
 
 奶蛙支持 **macOS 13 或更高版本**，可在 Apple Silicon 和 Intel Mac 上从源码构建。带刘海和无刘海的屏幕均可使用。安装 Xcode Command Line Tools 后，在终端运行：
 
