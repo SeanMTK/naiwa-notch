@@ -11,3 +11,4 @@ if ($p.ExitCode -ne 0) { throw 'Installation failed' }
 $p = Start-Process "$test\Naifrog.exe" -ArgumentList '--test' -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw "Smoke test failed $($p.ExitCode)" }
 Write-Output 'PASS installed app, bilingual UI, themes, all animation frames and confirmations'
+Write-Output 'PASS calendar, task reminders, forecast decode, windows, flow, sleep and idle animation'

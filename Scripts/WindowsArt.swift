@@ -15,6 +15,26 @@ import AppKit
         let room = RoomCanvas(metrics:metrics, artwork:art)
         let gap = room.roomLayout.gapUnits
         let w = 560, h = 204
+        let stage = BreakoutStage(metrics: metrics, room: room.roomLayout)
+        let show = BreakoutShow()
+        if AppLanguage.current != .english {
+            for i in 0...1 {
+                try KnockSound.wav(i).write(to: root.appendingPathComponent("tap\(i).wav"))
+            }
+            for i in 0..<180 {
+                let pose = show.frame(at: Double(i)/20, stage: stage)
+                let c = CGContext(data:nil,width:336,height:240,bitsPerComponent:8,bytesPerRow:0,
+                                  space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                                  bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+                c.translateBy(x:168,y:120)
+                let scale = 200 / pose.box.height
+                c.scaleBy(x:scale,y:-scale)
+                c.translateBy(x:-pose.box.midX,y:-pose.box.midY)
+                BreakoutDrawing(pose).draw(in:c, bounds:.zero, showBubble:false)
+                let png = NSBitmapImageRep(cgImage:c.makeImage()!).representation(using:.png, properties:[:])!
+                try png.write(to:root.appendingPathComponent("knock\(i).png"))
+            }
+        }
         for dark in [false,true] {
             let prefix = dark ? "dark" : "light"
             room.theme = dark ? .darkNotch : .cozyRoom
@@ -40,6 +60,26 @@ import AppKit
                 }
             }
             try render("")
+            if AppLanguage.current != .english {
+                room.onStage = true
+                for i in 0..<25 {
+                    room.updateBreakout(show.frame(at:Double(i)/20,stage:stage))
+                    try render("exit\(i)")
+                }
+                room.updateBreakout(nil)
+                room.onStage = false
+                let skies: [WindowScene.Sky] = [.clear,.cloud,.rain,.snow,.storm]
+                for (j, sky) in skies.enumerated() {
+                    for night in [false,true] {
+                        room.windowPainter.setScene(.init(light:night ? .night : .day, sky:sky))
+                        base = []
+                        try render("sky\(j)" + (night ? "n" : "d"))
+                    }
+                }
+                room.windowPainter.setScene(.init(light: dark ? .night : .day, sky:.clear))
+                base = []
+                try render("")
+            }
             room.agendaGlance = 1
             try render("look")
             room.agendaGlance = 0

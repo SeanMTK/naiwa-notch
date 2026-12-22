@@ -182,7 +182,7 @@ struct BreakoutDrawing {
         ).integral
     }
 
-    @MainActor func draw(in c: CGContext, bounds: CGRect) {
+    @MainActor func draw(in c: CGContext, bounds: CGRect, showBubble: Bool = true) {
         c.saveGState()
         defer { c.restoreGState() }
         c.interpolationQuality = .none
@@ -225,7 +225,7 @@ struct BreakoutDrawing {
         }
 
         let alpha = frame.bubbleAlpha
-        if alpha > 0 {
+        if showBubble && alpha > 0 {
             c.setAlpha(alpha)
             c.translateBy(x: 0, y: 14 * (1 - alpha) + 2 * sin((clock + 3) * 3))
             StageCanvas.bubble(frame.bubble, near: box, in: bounds)
