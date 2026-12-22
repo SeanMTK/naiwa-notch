@@ -12,13 +12,6 @@ enum ReminderKind: String, CaseIterable, Codable {
         }
     }
 
-    var shortActionNote: String {
-        switch self {
-        case .water: tr("到点展开小屋 · 奶蛙去喝水", "Naifrog opens the room and takes a sip")
-        case .exercise: tr("到点展开小屋 · 奶蛙举哑铃做飞鸟", "Naifrog opens the room and does lateral raises")
-        }
-    }
-
     var defaultIntervalMinutes: Int {
         switch self {
         case .water: 45
@@ -42,7 +35,7 @@ struct ReminderConfig: Codable, Equatable {
 
 @MainActor
 final class ReminderManager {
-    static let presets: [Int] = [30, 45, 60, 90]
+    static let presets: [Int] = [5, 15, 30, 60]
     static let minMinutes = 1
     static let maxMinutes = 240
 

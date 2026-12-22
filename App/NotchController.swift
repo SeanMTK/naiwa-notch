@@ -179,8 +179,6 @@ final class NotchController: NSObject {
         idle.present = { [weak self] in self?.showIdleStage() }
         idle.hide = { [weak self] in self?.hideIdleStage() }
 
-        container.focusView.onRequestTextFocus = requestTextFocus
-        container.focusView.onEditingChanged = editingChanged
         container.focusView.onCompleteLinkedTodo = { [weak self] todoID in
             guard let self else { return }
             self.todoStore.markCompleted(id: todoID)
@@ -209,8 +207,6 @@ final class NotchController: NSObject {
             self.selectPage(.focus)
         }
 
-        container.remindersView.onRequestTextFocus = requestTextFocus
-        container.remindersView.onEditingChanged = editingChanged
         container.remindersView.onPreviewReminder = { [weak self] kind in
             self?.triggerReminderAction(kind)
         }

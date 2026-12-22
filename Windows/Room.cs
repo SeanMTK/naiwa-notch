@@ -18,6 +18,9 @@ partial class Preferences
     public bool Auto { get; set; } = true;
     public int Water { get; set; }
     public int Move { get; set; }
+    public string FocusDay { get; set; } = "";
+    public int Sessions { get; set; }
+    public int TotalMinutes { get; set; }
     public int Focus { get; set; } = 25;
     public List<string> Tasks { get; set; } = new();
 }
@@ -29,7 +32,12 @@ partial class Room : Window
     readonly Preferences prefs;
     readonly bool testing;
     bool shortBreak;
-    TextBlock LabelOf(string text) => new() {Text=text,Foreground=Ink,Margin=new Thickness(4),VerticalAlignment=VerticalAlignment.Center};
+    DateTime? paused;
+    DateTime bannerAt;
+    int planned;
+    static readonly int[] ReminderMinutes = { 5, 15, 30, 60 };
+    static readonly int[] FocusMinutes = { 15, 30, 45, 60 };
+    TextBlock LabelOf(string text) => new() { Text = text, Foreground = Ink, Margin = new Thickness(4), VerticalAlignment = VerticalAlignment.Center };
     readonly Forms.NotifyIcon tray = new();
     readonly DispatcherTimer timer = new();
     readonly StackPanel stack = new();
@@ -53,20 +61,24 @@ partial class Room : Window
         if (args.Length == 3 && args[0] == "--verify")
             return Valid(File.ReadAllBytes(args[1]), Convert.FromBase64String(File.ReadAllText(args[2]))) ? 0 : 1;
         var app = new Application();
-        if (Array.IndexOf(args, "--test") >= 0) {
+        if (Array.IndexOf(args, "--test") >= 0)
+        {
             var test = new Room(true);
             test.Show();
             test.CheckFeatures();
-            foreach (bool en in new[]{true,false}) foreach (bool dark in new[]{true,false}) {
+            foreach (bool en in new[] { true, false }) foreach (bool dark in new[] { true, false })
+            {
                 test.prefs.English = en;
                 test.prefs.Dark = dark;
-                foreach (string tab in new[]{"", "home", "tasks", "settings", "focus","agenda","weather","routine","music"}) {
+                foreach (string tab in new[] { "", "home", "tasks", "settings", "focus", "agenda", "weather", "routine", "music" })
+                {
                     test.Open(tab);
                     test.UpdateLayout();
                 }
-                foreach (string act in new[]{"water","move","jump"}) {
+                foreach (string act in new[] { "water", "move", "jump" })
+                {
                     test.Play(act);
-                    for (int i=0; i<Count(act); i++) test.Frame(i);
+                    for (int i = 0; i < Count(act); i++) test.Frame(i);
                     test.start = Now.AddMinutes(-1);
                     test.Tick();
                     if (act != "jump" && !test.confirm) return 2;
@@ -83,14 +95,16 @@ partial class Room : Window
 
     Room(bool test)
     {
-        testing=test;
+        testing = test;
         prefs = new();
-        if (!test && File.Exists(file)) {
+        if (!test && File.Exists(file))
+        {
             try { prefs = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(file)) ?? new(); }
             catch (Exception) { MessageBox.Show("无法读取设置 / Could not read settings"); }
         }
-        if(prefs.Tasks.Count>0) {
-            prefs.Plans.AddRange(prefs.Tasks.Select(t=>new Plan(t,null)));
+        if (prefs.Tasks.Count > 0)
+        {
+            prefs.Plans.AddRange(prefs.Tasks.Select(t => new Plan(t, null)));
             prefs.Tasks.Clear();
             Save();
         }
@@ -101,11 +115,11 @@ partial class Room : Window
         SizeToContent = SizeToContent.Height;
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         FontSize = 13;
-        Content = new Border { Child = stack, CornerRadius = new CornerRadius(0,0,14,14), Padding = new Thickness(0,0,0,5) };
-        MouseEnter += (_,_) => { if (page == "" && prefs.Hover && stage==null) Open("home"); };
-        MouseLeftButtonDown += (_,_)=>{if(page=="")Open("home");};
-        MouseLeave += (_,_) => leave = Now.AddMilliseconds(520);
-        Closed += (_,_) => { timer.Stop(); stage?.Close(); tray.Dispose(); foreach(var tap in taps)tap.Dispose(); };
+        Content = new Border { Child = stack, CornerRadius = new CornerRadius(0, 0, 14, 14), Padding = new Thickness(0, 0, 0, 5) };
+        MouseEnter += (_, _) => { if (page == "" && prefs.Hover && stage == null) Open("home"); };
+        MouseLeftButtonDown += (_, _) => { if (page == "") Open("home"); };
+        MouseLeave += (_, _) => leave = Now.AddMilliseconds(520);
+        Closed += (_, _) => { timer.Stop(); stage?.Close(); tray.Dispose(); foreach (var tap in taps) tap.Dispose(); };
         water = Now.AddMinutes(prefs.Water);
         move = Now.AddMinutes(prefs.Move);
         Open("");
@@ -113,12 +127,13 @@ partial class Room : Window
         tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         tray.Text = "Naifrog";
         tray.Visible = true;
-        tray.MouseClick += (_,e) => Dispatcher.InvokeAsync(() => {
+        tray.MouseClick += (_, e) => Dispatcher.InvokeAsync(() =>
+        {
             if (e.Button == Forms.MouseButtons.Left) { Open("home"); Activate(); }
         });
         MenuItems();
         checkAt = Now.AddSeconds(15);
-        timer.Tick += (_,_) => Tick();
+        timer.Tick += (_, _) => Tick();
         timer.Interval = TimeSpan.FromMilliseconds(250);
         timer.Start();
     }
@@ -127,19 +142,19 @@ partial class Room : Window
     {
         tray.ContextMenuStrip?.Dispose();
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(T("日历","Calendar"), null, (_,_) => Open("agenda"));
-        menu.Items.Add(T("音乐","Music"), null, (_,_) => Open("music"));
-        menu.Items.Add(T("天气","Weather"), null, (_,_) => Open("weather"));
-        menu.Items.Add(T("作息","Routine"), null, (_,_) => Open("routine"));
-        menu.Items.Add(T("设置","Settings"), null, (_,_) => Open("settings"));
-        menu.Items.Add(T("检查更新","Check for Updates"), null, async (_,_) => await Check(true));
-        menu.Items.Add(T("退出","Quit"), null, (_,_) => Close());
+        menu.Items.Add(T("日历", "Calendar"), null, (_, _) => Open("agenda"));
+        menu.Items.Add(T("音乐", "Music"), null, (_, _) => Open("music"));
+        menu.Items.Add(T("天气", "Weather"), null, (_, _) => Open("weather"));
+        menu.Items.Add(T("作息", "Routine"), null, (_, _) => Open("routine"));
+        menu.Items.Add(T("设置", "Settings"), null, (_, _) => Open("settings"));
+        menu.Items.Add(T("检查更新", "Check for Updates"), null, async (_, _) => await Check(true));
+        menu.Items.Add(T("退出", "Quit"), null, (_, _) => Close());
         tray.ContextMenuStrip = menu;
     }
 
     void Save()
     {
-        if(testing) return;
+        if (testing) return;
         Directory.CreateDirectory(folder);
         File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(prefs));
         File.Move(file + ".tmp", file, true);
@@ -147,141 +162,189 @@ partial class Room : Window
 
     StackPanel Row()
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-                                  Margin = new Thickness(0,4,0,4) };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 4)
+        };
         stack.Children.Add(row);
         return row;
     }
 
     static void ButtonOn(Panel row, string title, Action action)
     {
-        var b = new Button { Content = title, Margin = new Thickness(3,0,3,0), BorderThickness = new Thickness(0),
-            Padding = new Thickness(7,5,7,5), Background = Gold, Foreground = Brushes.SaddleBrown,
-            Cursor = System.Windows.Input.Cursors.Hand };
-        b.Click += (_,_) => action();
+        var b = new Button
+        {
+            Content = title,
+            Margin = new Thickness(3, 0, 3, 0),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(7, 5, 7, 5),
+            Background = Gold,
+            Foreground = Brushes.SaddleBrown,
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        b.Click += (_, _) => action();
         row.Children.Add(b);
     }
 
-    void Minutes(string label, int value, Action<int> apply, int min = 0,int max=240)
+    void Minutes(string label, int value, Action<int> apply, int min = 0, int max = 240, int[]? choices = null)
     {
         var row = Row();
         row.Children.Add(new TextBlock { Text = label, Width = 190, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center });
         var box = new TextBox { Text = value.ToString(), Width = 55, MaxLength = 4, Padding = new Thickness(4) };
         row.Children.Add(box);
-        box.TextChanged += (_,_) => {
+        box.TextChanged += (_, _) =>
+        {
             bool ok = int.TryParse(box.Text, out int n) && n >= min && n <= max;
             box.Background = ok ? Brushes.White : Brushes.MistyRose;
             if (ok) { apply(n); Save(); }
         };
-        box.LostFocus += (_,_) => {
+        if (choices != null)
+        {
+            foreach (var m in choices) ButtonOn(row, m + "m", () => { box.Text = m.ToString(); });
+        }
+        box.LostFocus += (_, _) =>
+        {
             if (box.Background == Brushes.MistyRose) box.Text = value.ToString();
         };
     }
 
     void Open(string tab)
     {
-        if(stage!=null || ((busy || confirm || alert!=null) && tab != "home")) return;
-        if (tab!="music") seek=null;
+        if (stage != null || ((busy || confirm || alert != null) && tab != "home")) return;
+        if (tab != "music") seek = null;
         page = tab;
         leave = Now.AddSeconds(2);
         stack.Children.Clear();
         if (clock.Parent is Panel parent) parent.Children.Remove(clock);
         if (overlay.Parent is Panel old) old.Children.Remove(overlay);
-        ((Border)Content).Background = prefs.Dark ? new SolidColorBrush(Color.FromRgb(35,30,26)) : Brushes.FloralWhite;
-        stack.LayoutTransform=new ScaleTransform(tab==""?1:prefs.Size/560.0,tab==""?1:prefs.Size/560.0);
+        ((Border)Content).Background = prefs.Dark ? new SolidColorBrush(Color.FromRgb(35, 30, 26)) : Brushes.FloralWhite;
+        stack.LayoutTransform = new ScaleTransform(tab == "" ? 1 : prefs.Size / 560.0, tab == "" ? 1 : prefs.Size / 560.0);
         Width = tab == "" ? 144 : prefs.Size;
         Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - Width) / 2;
         Top = SystemParameters.WorkArea.Top;
         var nav = Row();
-        nav.Children.Add(new Image { Source = Load("head"), Width = 37, Margin = new Thickness(6,0,7,0) });
+        nav.Children.Add(new Image { Source = Load("head"), Width = 37, Margin = new Thickness(6, 0, 7, 0) });
         clock.Foreground = Ink;
         clock.Text = Clock();
         nav.Children.Add(clock);
         if (tab == "") return;
-        if(alert!=null) AlertPane();
-        else if (confirm) ButtonOn(nav, animation == "water" ? T("喝过水了吗？ ✓","Had some water? ✓") : T("运动好了吗？ ✓","Moved a little? ✓"), Done);
-        else if (busy) ButtonOn(nav, T("结束动作","Finish"), Done);
-        else {
-            ButtonOn(nav,T("小屋","Home"),()=>Open("home"));
-            ButtonOn(nav,T("专注","Focus"),()=>Open("focus"));
-            ButtonOn(nav,T("待办","Tasks"),()=>Open("tasks"));
-            ButtonOn(nav,"♫",()=>Open("music"));
-            ButtonOn(nav,T("设置","Settings"),()=>Open("settings"));
-            ButtonOn(nav,pinned ? T("取消固定","Unpin") : T("固定","Pin"),()=>{ pinned = !pinned; Open(tab); });
-            ButtonOn(nav,"−",()=>Open(""));
+        if (alert != null) AlertPane();
+        else if (confirm) ButtonOn(nav, animation == "water" ? T("喝过水了吗？ ✓", "Had some water? ✓") : T("运动好了吗？ ✓", "Moved a little? ✓"), Done);
+        else if (busy) ButtonOn(nav, T("结束动作", "Finish"), Done);
+        else
+        {
+            ButtonOn(nav, T("小屋", "Home"), () => Open("home"));
+            ButtonOn(nav, T("专注", "Focus"), () => Open("focus"));
+            ButtonOn(nav, T("待办", "Tasks"), () => Open("tasks"));
+            ButtonOn(nav, "♫", () => Open("music"));
+            ButtonOn(nav, T("设置", "Settings"), () => Open("settings"));
+            ButtonOn(nav, pinned ? T("取消固定", "Unpin") : T("固定", "Pin"), () => { pinned = !pinned; Open(tab); });
+            ButtonOn(nav, "−", () => Open(""));
         }
-        if (tab == "home") {
+        if (tab == "home")
+        {
             var room = new Grid { Width = 560, Height = 204 };
             room.Children.Add(new Image { Source = Load(WeatherImage()) });
-            overlay.Source = confirm || alert!=null ? Load(Theme+"look") : asleep?Load(Theme+"sleep"):null;
+            overlay.Source = confirm || alert != null ? Load(Theme + "look") : asleep ? Load(Theme + "sleep") : null;
             room.Children.Add(overlay);
-            room.MouseLeftButtonDown += (_,e) => {
-                if (busy || confirm || alert!=null) return;
+            room.MouseLeftButtonDown += (_, e) =>
+            {
+                if (busy || confirm || alert != null) return;
                 double x = e.GetPosition(room).X;
-                if (x < 174 && e.GetPosition(room).Y<(prefs.Dark?110:78)) Open("weather");
-                else if (x < 174) {woke=asleep && QuietHours;manualNap=!asleep;SleepNow(!asleep);}
-                else if(asleep) {manualNap=false;woke=QuietHours;SleepNow(false);}
+                if (x < 174 && e.GetPosition(room).Y < (prefs.Dark ? 110 : 78)) Open("weather");
+                else if (x < 174) { woke = asleep && QuietHours; manualNap = !asleep; SleepNow(!asleep); }
+                else if (asleep) { manualNap = false; woke = QuietHours; SleepNow(false); }
                 else if (x < 288) Play("move");
                 else if (x < 380) Play("water");
                 else Open("focus");
             };
             stack.Children.Add(room);
-        } else if (tab == "focus") {
-            if(focusId!=null) {
-                var task=LabelOf(prefs.Plans.Find(x=>x.Id==focusId)?.Title??"");
-                task.MaxWidth=430;task.TextTrimming=TextTrimming.CharacterEllipsis;
+        }
+        else if (tab == "focus")
+        {
+            if (focusId != null)
+            {
+                var task = LabelOf(prefs.Plans.Find(x => x.Id == focusId)?.Title ?? "");
+                task.MaxWidth = 430; task.TextTrimming = TextTrimming.CharacterEllipsis;
                 Row().Children.Add(task);
             }
-            Minutes(T("专注时长（分钟）","Focus minutes"),prefs.Focus,n=>prefs.Focus=n,1);
-            var buttons=Row();
-            ButtonOn(buttons,end==default?T("开始专注","Start focus"):T("停止计时","Stop timer"),()=>{
-                if(end!=default) {
-                    if(!shortBreak && end<=Now) CompleteFocus();
-                    else {end=default;focusId=null;}
-                } else {shortBreak=false;end=Now.AddMinutes(prefs.Focus);}
+            if (end == default) Minutes(T("专注时长（分钟）", "Focus minutes"), prefs.Focus, n => prefs.Focus = n, 1, 240, FocusMinutes);
+            var today = prefs.FocusDay == DateTime.Today.ToString("yyyyMMdd");
+            Row().Children.Add(LabelOf(T("今日专注", "Today") + "   " + (today ? prefs.TotalMinutes : 0) + " min  ·  " + (today ? prefs.Sessions : 0) + " ×"));
+            var buttons = Row();
+            ButtonOn(buttons, end == default ? T("开始专注", "Start focus") : T("停止计时", "Stop timer"), () =>
+            {
+                if (end != default)
+                {
+                    if (!shortBreak && end <= (paused ?? Now)) CompleteFocus();
+                    else { end = default; focusId = null; paused = null; }
+                }
+                else { shortBreak = false; planned = prefs.Focus; end = Now.AddMinutes(planned); }
                 Open("home");
             });
-            if(end==default) ButtonOn(buttons,T("短休 5 分钟","5 min break"),()=>{
-                focusId=null;shortBreak=true;end=Now.AddMinutes(5);Open("home");
+            if (end != default) ButtonOn(buttons, paused == null ? T("暂停", "Pause") : T("继续", "Resume"), () =>
+            {
+                if (paused is DateTime since) { end += Now - since; paused = null; } else paused = Now;
+                Open("focus");
             });
-            ButtonOn(Row(),T("试播庆祝","Preview celebration"),()=>Play("jump"));
-        } else if(tab=="tasks"||tab=="agenda") AgendaPane(tab=="agenda");
-        else if(tab=="weather") WeatherPane();
-        else if(tab=="routine") RoutinePane();
-        else if(tab=="music") {
-            if(testing) MusicMessage("Test");
-            else { Row().Children.Add(LabelOf("♫")); _=Music(); }
-        } else {
-            var links=Row();
-            ButtonOn(links,T("窗外天气","Weather"),()=>Open("weather"));
-            ButtonOn(links,T("日历与提醒","Calendar"),()=>Open("agenda"));
-            ButtonOn(links,T("陪伴与作息","Routine"),()=>Open("routine"));
+            if (end == default) ButtonOn(buttons, T("短休 5 分钟", "5 min break"), () =>
+            {
+                focusId = null; shortBreak = true; end = Now.AddMinutes(5); Open("home");
+            });
+            ButtonOn(Row(), T("试播庆祝", "Preview celebration"), () => Play("jump"));
+        }
+        else if (tab == "tasks" || tab == "agenda") AgendaPane(tab == "agenda");
+        else if (tab == "weather") WeatherPane();
+        else if (tab == "routine") RoutinePane();
+        else if (tab == "music")
+        {
+            if (testing) MusicMessage("Test");
+            else { Row().Children.Add(LabelOf("♫")); _ = Music(); }
+        }
+        else
+        {
+            var links = Row();
+            ButtonOn(links, T("窗外天气", "Weather"), () => Open("weather"));
+            ButtonOn(links, T("日历与提醒", "Calendar"), () => Open("agenda"));
+            ButtonOn(links, T("陪伴与作息", "Routine"), () => Open("routine"));
             var row = Row();
-            ButtonOn(row,prefs.English ? "简体中文" : "English",()=>{ prefs.English = !prefs.English; Save(); MenuItems(); Open(tab); });
-            ButtonOn(row,prefs.Dark ? T("原木小屋","Light room") : T("深色小屋","Dark room"),()=>{ prefs.Dark = !prefs.Dark; Save(); Open(tab); });
-            ButtonOn(row,T("退出","Quit"),Close);
-            Minutes(T("喝水间隔（分钟，0 关闭）","Water (min, 0 off)"),prefs.Water,n=>{ prefs.Water=n; water=Now.AddMinutes(n); });
-            Minutes(T("运动间隔（分钟，0 关闭）","Move (min, 0 off)"),prefs.Move,n=>{ prefs.Move=n; move=Now.AddMinutes(n); });
+            ButtonOn(row, prefs.English ? "简体中文" : "English", () => { prefs.English = !prefs.English; Save(); MenuItems(); Open(tab); });
+            ButtonOn(row, prefs.Dark ? T("原木小屋", "Light room") : T("深色小屋", "Dark room"), () => { prefs.Dark = !prefs.Dark; Save(); Open(tab); });
+            ButtonOn(row, T("退出", "Quit"), Close);
+            Minutes(T("喝水间隔（分钟，0 关闭）", "Water (min, 0 off)"), prefs.Water, n => { prefs.Water = n; water = Now.AddMinutes(n); }, choices: ReminderMinutes);
+            Minutes(T("运动间隔（分钟，0 关闭）", "Move (min, 0 off)"), prefs.Move, n => { prefs.Move = n; move = Now.AddMinutes(n); }, choices: ReminderMinutes);
             row = Row();
-            var auto = new CheckBox { Content = T("自动检查更新","Auto-check updates"), Foreground=Ink, IsChecked=prefs.Auto, VerticalAlignment=VerticalAlignment.Center };
-            auto.Click += (_,_)=>{ prefs.Auto=auto.IsChecked==true; Save(); };
+            var auto = new CheckBox { Content = T("自动检查更新", "Auto-check updates"), Foreground = Ink, IsChecked = prefs.Auto, VerticalAlignment = VerticalAlignment.Center };
+            auto.Click += (_, _) => { prefs.Auto = auto.IsChecked == true; Save(); };
             row.Children.Add(auto);
-            ButtonOn(row,T("检查更新","Check updates")+" · "+current,async ()=>await Check(true));
-            ButtonOn(row,T("历史版本","History"),()=>Process.Start(new ProcessStartInfo(Releases){ UseShellExecute=true }));
+            ButtonOn(row, T("检查更新", "Check updates") + " · " + current, async () => await Check(true));
+            ButtonOn(row, T("历史版本", "History"), () => Process.Start(new ProcessStartInfo(Releases) { UseShellExecute = true }));
         }
     }
 
-    string Clock() {
-        if(end==default) return "Naifrog";
-        var left=end-Now;
-        return (left<TimeSpan.Zero?"+":"")+left.Duration().ToString(@"hh\:mm\:ss");
+    string Clock()
+    {
+        if (end == default) return "Naifrog";
+        var left = end - (paused ?? Now);
+        return (left < TimeSpan.Zero ? "+" : "") + left.Duration().ToString(@"hh\:mm\:ss");
     }
     string? completed;
-    void CompleteFocus() {
-        end=default;
-        if(shortBreak) {shortBreak=false;if(!testing)tray.ShowBalloonTip(3500,"Naifrog",T("休息结束啦","Break complete"),Forms.ToolTipIcon.Info);}
-        else {pending.Enqueue("jump");completed=focusId;}
-        focusId=null;
+    void CompleteFocus()
+    {
+        if (!shortBreak)
+        {
+            string day = DateTime.Today.ToString("yyyyMMdd");
+            if (prefs.FocusDay != day) { prefs.FocusDay = day; prefs.Sessions = prefs.TotalMinutes = 0; }
+            prefs.Sessions++;
+            prefs.TotalMinutes += planned + (int)Math.Max(0, ((paused ?? Now) - end).TotalMinutes);
+            Save();
+        }
+        end = default; paused = null;
+        if (shortBreak) { shortBreak = false; if (!testing) tray.ShowBalloonTip(3500, "Naifrog", T("休息结束啦", "Break complete"), Forms.ToolTipIcon.Info); }
+        else { pending.Enqueue("jump"); completed = focusId; }
+        focusId = null;
     }
     static int Count(string a) => a == "move" ? 168 : a == "water" ? 120 : 63;
     void Play(string action)
@@ -290,23 +353,24 @@ partial class Room : Window
         busy = true;
         Open("home");
         start = Now;
-        timer.Interval = TimeSpan.FromSeconds(1.0/12);
+        timer.Interval = TimeSpan.FromSeconds(1.0 / 12);
     }
 
     void Frame(int i)
     {
         var key = animation + i;
-        if (prefs.English && animation=="move" && File.Exists(Asset(Theme+"en"+key))) key="en"+key;
-        overlay.Source = Load(Theme+key);
+        if (prefs.English && animation == "move" && File.Exists(Asset(Theme + "en" + key))) key = "en" + key;
+        overlay.Source = Load(Theme + key);
     }
 
     void Done()
     {
-        if (animation=="water") water=Now.AddMinutes(prefs.Water);
-        if (animation=="move") move=Now.AddMinutes(prefs.Move);
-        if(animation=="jump" && completed!=null) {
-            alert=prefs.Plans.Find(x=>x.Id==completed);
-            completed=null;
+        if (animation == "water") water = Now.AddMinutes(prefs.Water);
+        if (animation == "move") move = Now.AddMinutes(prefs.Move);
+        if (animation == "jump" && completed != null)
+        {
+            alert = prefs.Plans.Find(x => x.Id == completed);
+            completed = null;
         }
         confirm = busy = false;
         timer.Interval = TimeSpan.FromMilliseconds(250);
@@ -315,39 +379,61 @@ partial class Room : Window
 
     void Tick()
     {
-        if(stage!=null) {StageTick();return;}
+        if (stage != null) { StageTick(); return; }
         clock.Text = Clock();
-        if(!testing) {
-            if(prefs.Outlook && Now>=syncAt && !syncing) _=Sync();
-            if(page=="music" && Now>=musicAt) _=Music();
-            if(prefs.City!=null && prefs.Mode=="auto" && Now>=weatherAt) _=RefreshWeather();
+        if (!testing)
+        {
+            if (prefs.Auto && Now >= checkAt && end == default && !busy && alert == null && !confirm && page is "" or "home") { checkAt = Now.AddDays(1); _ = Check(false); }
+            if (prefs.Outlook && Now >= syncAt && !syncing) _ = Sync();
+            if (page == "music" && Now >= musicAt) _ = Music();
+            if (prefs.City != null && prefs.Mode == "auto" && Now >= weatherAt) _ = RefreshWeather();
         }
-        if(end!=default && Now>=end && (shortBreak || !prefs.Flow)) CompleteFocus();
-        if(!QuietHours) woke=false;
+        if (paused == null && end != default && Now >= end && (shortBreak || !prefs.Flow))
+        {
+            CompleteFocus();
+            if (page == "focus") Open("home");
+        }
+        if (!QuietHours) woke = false;
         SleepNow(manualNap || (prefs.Sleep && QuietHours && !woke));
-        if(!asleep && prefs.Water>0 && Now>=water) { water=DateTime.MaxValue; pending.Enqueue("water"); }
-        if(!asleep && prefs.Move>0 && Now>=move) { move=DateTime.MaxValue; pending.Enqueue("move"); }
-        if (busy) {
-            int i=(int)Math.Max(0,(Now-start).TotalSeconds*12);
+        if (!asleep && prefs.Water > 0 && Now >= water) { water = DateTime.MaxValue; pending.Enqueue("water"); }
+        if (!asleep && prefs.Move > 0 && Now >= move) { move = DateTime.MaxValue; pending.Enqueue("move"); }
+        if (busy)
+        {
+            int i = (int)Math.Max(0, (Now - start).TotalSeconds * 12);
             if (i < Count(animation)) Frame(i);
-            else if (animation=="jump") Done();
-            else { busy=false; confirm=true; timer.Interval=TimeSpan.FromMilliseconds(250); Open("home"); }
+            else if (animation == "jump") Done();
+            else { busy = false; confirm = true; timer.Interval = TimeSpan.FromMilliseconds(250); Open("home"); }
             return;
         }
-        if(confirm || alert!=null || testing) return;
-        if(page!="" && page!="home") return;
-        foreach(var p in prefs.Plans) {
-            if(Due(p,Now) is not int lead) continue;
-            p.LastLead=lead;alert=p;Save();Open("home");return;
+        if (confirm || alert != null || testing) return;
+        if (page != "" && page != "home")
+        {
+            if (pending.Count == 0 && !prefs.Plans.Any(p => Due(p, Now) != null)) return;
+            if (!IsMouseOver && !IsKeyboardFocusWithin && Now > leave) Open("home");
+            else
+            {
+                if (Now >= bannerAt)
+                {
+                    tray.ShowBalloonTip(4000, "Naifrog", T("有新提醒，点小屋查看", "Open Home for a reminder"), Forms.ToolTipIcon.Info);
+                    bannerAt = Now.AddMinutes(5);
+                }
+                return;
+            }
         }
-        if(prefs.Idle>0 && !asleep) {
-            var idle=IdleSeconds();
-            if(idle<2) idleShown=false;
-            if(!idleShown && idle>=prefs.Idle*60 && (Now-activeSince).TotalSeconds>=prefs.Idle*60 &&
-               !(prefs.Quiet && QuietHours) && !FullScreen() && !IsMouseOver) {StartShow(false);return;}
+        foreach (var p in prefs.Plans)
+        {
+            if (Due(p, Now) is not int lead) continue;
+            p.LastLead = lead; alert = p; Save(); Open("home"); return;
         }
-        if (pending.Count>0) { Play(pending.Dequeue()); return; }
-        if (!pinned && page=="home" && !IsMouseOver && Now>leave) Open("");
-        if (prefs.Auto && Now>=checkAt && end == default) { checkAt=Now.AddDays(1); _=Check(false); }
+        if (prefs.Idle > 0 && !asleep)
+        {
+            var idle = IdleSeconds();
+            if (idle < 2) idleShown = false;
+            if (!idleShown && idle >= prefs.Idle * 60 && (Now - activeSince).TotalSeconds >= prefs.Idle * 60 &&
+               !(prefs.Quiet && QuietHours) && !FullScreen() && !IsMouseOver) { StartShow(false); return; }
+        }
+        if (pending.Count > 0) { Play(pending.Dequeue()); return; }
+        if (!pinned && page == "home" && !IsMouseOver && Now > leave) Open("");
+
     }
 }

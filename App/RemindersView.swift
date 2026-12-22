@@ -3,14 +3,11 @@ import AppKit
 /// Event Reminders page (3rd top-left icon): built-in Water & Exercise reminders with
 /// smooth 1-minute Focus-style interval selection and live preview trigger.
 final class RemindersView: FlippedView {
-    var onRequestTextFocus: (() -> Void)?
-    var onEditingChanged: ((Bool) -> Void)?
     var onPreviewReminder: ((ReminderKind) -> Void)?
 
     private let manager: ReminderManager
     private var theme: AppTheme = .darkNotch
     private var selectedKind: ReminderKind = .water
-    private var isEditingMinutes = false
 
     private let waterCard = ReminderKindCard(kind: .water)
     private let exerciseCard = ReminderKindCard(kind: .exercise)
@@ -18,7 +15,6 @@ final class RemindersView: FlippedView {
     private let dialView = ReminderIntervalDialView()
     private let minusButton = StyledPillButton()
     private let plusButton = StyledPillButton()
-    private let minutesInput = NotchTextField()
     private var presetButtons: [StyledPillButton] = []
     private let previewButton = StyledPillButton()
 
@@ -42,7 +38,6 @@ final class RemindersView: FlippedView {
             guard let self else { return }
             self.manager.nudgeInterval(delta, for: self.selectedKind)
         }
-        dialView.onTapTimeLabel = { [weak self] in self?.beginEditingMinutes() }
         addSubview(dialView)
 
         minusButton.titleText = "−"
@@ -64,21 +59,6 @@ final class RemindersView: FlippedView {
             self.manager.nudgeInterval(step, for: self.selectedKind)
         }
         addSubview(plusButton)
-
-        minutesInput.alignment = .center
-        minutesInput.font = .monospacedDigitSystemFont(ofSize: 19, weight: .bold)
-        minutesInput.isHidden = true
-        minutesInput.onRequestFocus = { [weak self] in self?.onRequestTextFocus?() }
-        minutesInput.onEditingChanged = { [weak self] editing in
-            guard let self else { return }
-            self.onEditingChanged?(editing)
-            if !editing && self.isEditingMinutes {
-                self.commitMinutesInput()
-            }
-        }
-        minutesInput.onSubmit = { [weak self] _ in self?.commitMinutesInput() }
-        minutesInput.onCancelEdit = { [weak self] in self?.cancelMinutesInput() }
-        addSubview(minutesInput)
 
         for mins in ReminderManager.presets {
             let btn = StyledPillButton()
@@ -114,7 +94,6 @@ final class RemindersView: FlippedView {
     }
 
     private func selectKind(_ kind: ReminderKind) {
-        if isEditingMinutes { cancelMinutesInput() }
         selectedKind = kind
         reload()
     }
@@ -126,17 +105,17 @@ final class RemindersView: FlippedView {
 
         waterCard.update(
             config: waterCfg,
-            remainingText: manager.formattedRemaining(for: .water),
             selected: selectedKind == .water,
             theme: theme
         )
         exerciseCard.update(
             config: exCfg,
-            remainingText: manager.formattedRemaining(for: .exercise),
             selected: selectedKind == .exercise,
             theme: theme
         )
 
+        waterCard.setAccessibilityLabel([ReminderKind.water.title, manager.nextFireClockText(for: .water)].compactMap { $0 }.joined(separator: " · "))
+        exerciseCard.setAccessibilityLabel([ReminderKind.exercise.title, manager.nextFireClockText(for: .exercise)].compactMap { $0 }.joined(separator: " · "))
         let activeCfg = manager.config(for: selectedKind)
         let accent = p.isDark ? selectedKind.accentColor : p.focusAccent
 
@@ -144,8 +123,7 @@ final class RemindersView: FlippedView {
             theme: theme,
             minutes: activeCfg.intervalMinutes,
             enabled: activeCfg.isEnabled,
-            accentColor: accent,
-            isEditing: isEditingMinutes
+            accentColor: accent
         )
 
         for btn in [minusButton, plusButton] {
@@ -154,7 +132,6 @@ final class RemindersView: FlippedView {
             btn.textColor = p.isDark ? p.secondaryText : p.primaryText
             btn.useOutline(p, darkRadius: 10)
         }
-        minutesInput.textColor = p.primaryText
 
         for (idx, btn) in presetButtons.enumerated() {
             let mins = ReminderManager.presets[idx]
@@ -191,21 +168,20 @@ final class RemindersView: FlippedView {
         super.layout()
         let l = leftColRect
         let cardGap: CGFloat = 8
-        let cardH = floor((l.height - 50 - cardGap) / 2)
+        let cardH = floor((l.height - 26 - cardGap) / 2)
         waterCard.frame = CGRect(x: l.minX, y: l.minY + 25, width: l.width, height: cardH)
         exerciseCard.frame = CGRect(x: l.minX, y: waterCard.frame.maxY + cardGap, width: l.width, height: cardH)
 
         let r = rightColRect
         let dialSize = min(134, r.height - 50, max(86, r.width - 146))
         let dialX = r.minX + 26
-        let dialY = floor(r.midY - dialSize / 2)
+        let dialY = floor(r.midY + 10 - dialSize / 2)
         dialView.frame = CGRect(x: dialX, y: dialY, width: dialSize, height: dialSize)
 
         let nudgeSize: CGFloat = 20
         let nudgeY = dialView.frame.midY - nudgeSize / 2
         minusButton.frame = CGRect(x: max(r.minX, dialView.frame.minX - nudgeSize - 4), y: nudgeY, width: nudgeSize, height: nudgeSize)
         plusButton.frame = CGRect(x: dialView.frame.maxX + 4, y: nudgeY, width: nudgeSize, height: nudgeSize)
-        minutesInput.frame = CGRect(x: dialView.frame.midX - 32, y: dialView.frame.midY - 13, width: 64, height: 24)
 
         // Preset 2x2 grid to the right of the dial
         let gridX = plusButton.frame.maxX + 10
@@ -213,7 +189,7 @@ final class RemindersView: FlippedView {
         let pGap: CGFloat = 6
         let pW = floor((gridW - pGap) / 2)
         let pH = min(32, floor((dialSize - 16) / 3))
-        let gridY = floor(r.midY - (3 * pH + 16) / 2)
+        let gridY = floor(r.midY + 10 - (3 * pH + 16) / 2)
         for (idx, btn) in presetButtons.enumerated() {
             let col = idx % 2
             let row = idx / 2
@@ -249,65 +225,8 @@ final class RemindersView: FlippedView {
         ]
         (tr("事件提醒", "Reminders") as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
 
-        let activeCfg = manager.config(for: selectedKind)
         let rightHead = selectedKind == .water ? tr("喝水间隔", "Water interval") : tr("运动间隔", "Exercise interval")
         (rightHead as NSString).draw(at: CGPoint(x: r.minX + 2, y: r.minY + 1), withAttributes: titleAttrs)
-
-        // Subtle note below cards on left
-        let tipAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
-            .foregroundColor: p.mutedText
-        ]
-        (tr("到点后自动展开小屋并播放奶蛙动作", "Opens the room to remind you") as NSString).draw(
-            at: CGPoint(x: l.minX + 2, y: l.maxY - 15),
-            withAttributes: tipAttrs
-        )
-
-        // Bottom status strip under dial on right
-        let statusY = r.maxY - 15
-        let statusText: String
-        if activeCfg.isEnabled, let nextClock = manager.nextFireClockText(for: selectedKind) {
-            statusText = "\(nextClock) · \(selectedKind.shortActionNote)"
-        } else {
-            statusText = tr("拖动圆环或滚动调节，范围 1–240 分钟", "Drag or scroll · 1–240 min")
-        }
-        let statusAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.8, weight: .regular),
-            .foregroundColor: activeCfg.isEnabled ? p.secondaryText : p.mutedText
-        ]
-        (statusText as NSString).draw(
-            in: CGRect(x: r.minX + 2, y: statusY, width: r.width - 4, height: 30),
-            withAttributes: statusAttrs
-        )
-    }
-
-    private func beginEditingMinutes() {
-        isEditingMinutes = true
-        minutesInput.stringValue = "\(manager.config(for: selectedKind).intervalMinutes)"
-        minutesInput.isHidden = false
-        reload()
-        onRequestTextFocus?()
-        window?.makeFirstResponder(minutesInput)
-        minutesInput.selectText(nil)
-    }
-
-    private func commitMinutesInput() {
-        guard isEditingMinutes else { return }
-        isEditingMinutes = false
-        minutesInput.isHidden = true
-        let digits = minutesInput.stringValue.filter(\.isNumber)
-        if let val = Int(digits), val > 0 {
-            manager.setInterval(val, for: selectedKind)
-        }
-        window?.makeFirstResponder(nil)
-        onEditingChanged?(false)
-        reload()
-    }
-
-    private func cancelMinutesInput() {
-        isEditingMinutes = false
-        minutesInput.isHidden = true
-        reload()
     }
 }
 
@@ -316,8 +235,6 @@ private final class ReminderKindCard: FlippedView {
     var onSelect: (() -> Void)?
     var onToggle: ((Bool) -> Void)?
 
-    private var config: ReminderConfig
-    private var remainingText: String?
     private var selected = false
     private var theme: AppTheme = .darkNotch
     private var hovered = false { didSet { needsDisplay = true } }
@@ -327,7 +244,6 @@ private final class ReminderKindCard: FlippedView {
 
     init(kind: ReminderKind) {
         self.kind = kind
-        self.config = ReminderConfig(kind: kind, isEnabled: false, intervalMinutes: kind.defaultIntervalMinutes)
         super.init(frame: .zero)
         toggleSwitch.onToggle = { [weak self] isOn in
             self?.onToggle?(isOn)
@@ -338,9 +254,7 @@ private final class ReminderKindCard: FlippedView {
     required init?(coder: NSCoder) { nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func update(config: ReminderConfig, remainingText: String?, selected: Bool, theme: AppTheme) {
-        self.config = config
-        self.remainingText = remainingText
+    func update(config: ReminderConfig, selected: Bool, theme: AppTheme) {
         self.selected = selected
         self.theme = theme
         let p = theme.palette
@@ -415,32 +329,12 @@ private final class ReminderKindCard: FlippedView {
         }
         drawKindGlyph(in: badgeRect, color: p.isDark ? accent : p.primaryText)
 
-        // Title & status
+        // Title
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11.8, weight: .semibold),
             .foregroundColor: p.primaryText
         ]
-        (kind.title as NSString).draw(at: CGPoint(x: 46, y: bounds.midY - 18), withAttributes: titleAttrs)
-
-        let subText: String
-        let subColor: NSColor
-        if config.isEnabled {
-            if let rem = remainingText {
-                subText = tr("每 \(config.intervalMinutes)m · 剩 \(rem)", "Every \(config.intervalMinutes)m · \(rem) left")
-            } else {
-                subText = tr("已开启 · 每 \(config.intervalMinutes) 分钟", "On · Every \(config.intervalMinutes) min")
-            }
-            subColor = p.isDark ? accent : p.secondaryText
-        } else {
-            subText = tr("未开启 · 设 \(config.intervalMinutes) 分钟", "Off · \(config.intervalMinutes) min")
-            subColor = p.mutedText
-        }
-        let subAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.8, weight: .medium),
-            .foregroundColor: subColor
-        ]
-        (subText as NSString).draw(in: CGRect(x: 46, y: bounds.midY + 1, width: max(0, bounds.width - 54), height: 15),
-                                   withAttributes: subAttrs)
+        (kind.title as NSString).draw(at: CGPoint(x: 46, y: bounds.midY - 7), withAttributes: titleAttrs)
     }
 
     private func drawKindGlyph(in rect: CGRect, color: NSColor) {
@@ -486,13 +380,11 @@ private final class ReminderKindCard: FlippedView {
 private final class ReminderIntervalDialView: FlippedView {
     var onAdjustMinutes: ((Int) -> Void)?
     var onNudgeDelta: ((Int) -> Void)?
-    var onTapTimeLabel: (() -> Void)?
 
     private var theme: AppTheme = .darkNotch
     private var minutes: Int = 45
     private var enabled = false
     private var accentColor: NSColor = .hex(0x5DA9D6)
-    private var isEditing = false
 
     private var draggingRing = false
     private var lastDragAngle: CGFloat = 0
@@ -502,13 +394,12 @@ private final class ReminderIntervalDialView: FlippedView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
-    func update(theme: AppTheme, minutes: Int, enabled: Bool, accentColor: NSColor, isEditing: Bool) {
+    func update(theme: AppTheme, minutes: Int, enabled: Bool, accentColor: NSColor) {
         self.theme = theme
         self.minutes = minutes
         if !draggingRing { self.fractionalMinutes = CGFloat(minutes) }
         self.enabled = enabled
         self.accentColor = accentColor
-        self.isEditing = isEditing
         needsDisplay = true
     }
 
@@ -531,8 +422,6 @@ private final class ReminderIntervalDialView: FlippedView {
             let exact = max(1.0, min(120.0, (angle / (.pi * 2)) * 120.0))
             fractionalMinutes = exact
             onAdjustMinutes?(max(1, min(120, Int(round(exact)))))
-        } else if dist < ringRadius - 10 {
-            onTapTimeLabel?()
         }
     }
 
@@ -627,22 +516,12 @@ private final class ReminderIntervalDialView: FlippedView {
         cg.strokeEllipse(in: CGRect(x: knobX - 4.2, y: knobY - 4.2, width: 8.4, height: 8.4))
         cg.restoreGState()
 
-        guard !isEditing else { return }
-
         let numAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .bold),
             .foregroundColor: p.primaryText
         ]
         let str = "\(minutes)m" as NSString
         let ns = str.size(withAttributes: numAttrs)
-        str.draw(at: CGPoint(x: center.x - ns.width / 2, y: center.y - ns.height / 2 - 5), withAttributes: numAttrs)
-
-        let subAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 8.8, weight: .medium),
-            .foregroundColor: p.mutedText
-        ]
-        let sub = tr("点击直输", "Click to type") as NSString
-        let ss = sub.size(withAttributes: subAttrs)
-        sub.draw(at: CGPoint(x: center.x - ss.width / 2, y: center.y + ns.height / 2 - 4), withAttributes: subAttrs)
+        str.draw(at: CGPoint(x: center.x - ns.width / 2, y: center.y - ns.height / 2), withAttributes: numAttrs)
     }
 }

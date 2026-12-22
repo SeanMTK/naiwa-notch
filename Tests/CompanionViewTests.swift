@@ -2,6 +2,7 @@ import AppKit
 
 @main struct CompanionViewTests {
     @MainActor static func main() throws {
+        precondition(ReminderManager.presets == [5, 15, 30, 60])
         if CommandLine.arguments.contains("--check-english") {
             precondition(AppLanguage.current == .english)
             precondition(SettingsTab.general.title == "General")

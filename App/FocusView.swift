@@ -1,8 +1,6 @@
 import AppKit
 
 final class FocusView: FlippedView {
-    var onRequestTextFocus: (() -> Void)?
-    var onEditingChanged: ((Bool) -> Void)?
     var onCompleteLinkedTodo: ((UUID) -> Void)?
 
     var timerText: String { timer.formattedDisplayTime }
@@ -12,12 +10,10 @@ final class FocusView: FlippedView {
     private var theme: AppTheme = .darkNotch
     private var confirmCancelPending = false
     private var confirmResetWork: DispatchWorkItem?
-    private var isEditingMinutes = false
 
     private let dialView = FocusDialView()
     private let minusButton = StyledPillButton()
     private let plusButton = StyledPillButton()
-    private let minutesInput = NotchTextField()
 
     private var presetButtons: [StyledPillButton] = []
     private let bindTodoButton = StyledPillButton()
@@ -36,9 +32,6 @@ final class FocusView: FlippedView {
         }
         dialView.onNudgeDelta = { [weak self] delta in
             self?.timer.nudgeMinutes(delta)
-        }
-        dialView.onTapTimeLabel = { [weak self] in
-            self?.beginEditingMinutes()
         }
         addSubview(dialView)
 
@@ -59,21 +52,6 @@ final class FocusView: FlippedView {
             self?.timer.nudgeMinutes(step)
         }
         addSubview(plusButton)
-
-        minutesInput.alignment = .center
-        minutesInput.font = .monospacedDigitSystemFont(ofSize: 22, weight: .bold)
-        minutesInput.isHidden = true
-        minutesInput.onRequestFocus = { [weak self] in self?.onRequestTextFocus?() }
-        minutesInput.onEditingChanged = { [weak self] editing in
-            guard let self else { return }
-            self.onEditingChanged?(editing)
-            if !editing && self.isEditingMinutes {
-                self.commitMinutesInput()
-            }
-        }
-        minutesInput.onSubmit = { [weak self] _ in self?.commitMinutesInput() }
-        minutesInput.onCancelEdit = { [weak self] in self?.cancelMinutesInput() }
-        addSubview(minutesInput)
 
         for minutes in FocusTimer.presets {
             let btn = StyledPillButton()
@@ -120,7 +98,6 @@ final class FocusView: FlippedView {
         let state = timer.state
 
         if !state.isActive { resetConfirmCancel() }
-        if state.isActive && isEditingMinutes { cancelMinutesInput() }
 
         dialView.isShortBreak = timer.isShortBreak
         dialView.update(
@@ -128,8 +105,7 @@ final class FocusView: FlippedView {
             state: state,
             targetMinutes: timer.targetMinutes,
             timeText: timer.formattedDisplayTime,
-            remainingFraction: timer.remainingFraction,
-            isEditing: isEditingMinutes
+            remainingFraction: timer.remainingFraction
         )
 
         let showSetupControls = !state.isActive && !isCompletedState
@@ -148,7 +124,6 @@ final class FocusView: FlippedView {
         primaryButton.useOutline(p, darkRadius: 10, paperWidth: 2, paperShadow: 2)
         secondaryButton.useOutline(p, darkRadius: 10)
 
-        minutesInput.textColor = p.primaryText
 
         for (idx, btn) in presetButtons.enumerated() {
             let mins = FocusTimer.presets[idx]
@@ -305,7 +280,6 @@ final class FocusView: FlippedView {
         minusButton.frame = CGRect(x: max(left.minX, dialView.frame.minX - nudgeSize - 4), y: nudgeY, width: nudgeSize, height: nudgeSize)
         plusButton.frame = CGRect(x: min(left.maxX - nudgeSize, dialView.frame.maxX + 4), y: nudgeY, width: nudgeSize, height: nudgeSize)
 
-        minutesInput.frame = CGRect(x: dialView.frame.midX - 42, y: dialView.frame.midY - 15, width: 84, height: 28)
 
         let r = rightColumnRect
         let presetGap: CGFloat = theme.palette.isDark ? 7 : 1
@@ -443,37 +417,6 @@ final class FocusView: FlippedView {
         (statsText as NSString).draw(at: CGPoint(x: r.maxX - statsSize.width, y: footY + 1), withAttributes: statsAttrs)
     }
 
-    private func beginEditingMinutes() {
-        guard !timer.state.isActive else { return }
-        if isCompletedState { timer.dismissCompleted() }
-        isEditingMinutes = true
-        minutesInput.stringValue = "\(timer.targetMinutes)"
-        minutesInput.isHidden = false
-        reload()
-        onRequestTextFocus?()
-        window?.makeFirstResponder(minutesInput)
-        minutesInput.selectText(nil)
-    }
-
-    private func commitMinutesInput() {
-        guard isEditingMinutes else { return }
-        isEditingMinutes = false
-        minutesInput.isHidden = true
-        let digits = minutesInput.stringValue.filter(\.isNumber)
-        if let val = Int(digits), val > 0 {
-            timer.setMinutes(val)
-        }
-        window?.makeFirstResponder(nil)
-        onEditingChanged?(false)
-        reload()
-    }
-
-    private func cancelMinutesInput() {
-        isEditingMinutes = false
-        minutesInput.isHidden = true
-        reload()
-    }
-
     private func cycleBoundTodo() {
         let pending = todoStore.pendingItems
         guard !pending.isEmpty else { return }
@@ -542,18 +485,16 @@ final class FocusView: FlippedView {
     }
 }
 
-/// Interactive circular focus dial supporting drag-to-adjust, scroll-wheel adjustment, and tap-to-edit.
+/// Interactive circular focus dial supporting drag-to-adjust and scroll-wheel adjustment.
 private final class FocusDialView: FlippedView {
     var onAdjustMinutes: ((Int) -> Void)?
     var onNudgeDelta: ((Int) -> Void)?
-    var onTapTimeLabel: (() -> Void)?
 
     private var theme: AppTheme = .darkNotch
     private var state: FocusTimer.State = .idle
     private var targetMinutes: Int = 25
     private var timeText: String = "25:00"
     private var remainingFraction: CGFloat = 25.0 / 60.0
-    private var isEditing = false
     var isShortBreak = false
     private var draggingRing = false
     private var lastDragAngle: CGFloat = 0
@@ -566,7 +507,7 @@ private final class FocusDialView: FlippedView {
     }
 
     func update(theme: AppTheme, state: FocusTimer.State, targetMinutes: Int,
-                timeText: String, remainingFraction: CGFloat, isEditing: Bool) {
+                timeText: String, remainingFraction: CGFloat) {
         self.theme = theme
         self.state = state
         self.targetMinutes = targetMinutes
@@ -575,7 +516,6 @@ private final class FocusDialView: FlippedView {
         }
         self.timeText = timeText
         self.remainingFraction = remainingFraction
-        self.isEditing = isEditing
         needsDisplay = true
     }
 
@@ -599,8 +539,6 @@ private final class FocusDialView: FlippedView {
             let exact = max(1.0, min(60.0, (angle / (.pi * 2)) * 60.0))
             fractionalMinutes = exact
             onAdjustMinutes?(max(1, min(60, Int(round(exact)))))
-        } else if dist < ringRadius - 12 {
-            onTapTimeLabel?()
         }
     }
 
@@ -723,8 +661,6 @@ private final class FocusDialView: FlippedView {
         }
         cg.restoreGState()
 
-        guard !isEditing else { return }
-
         // Center digital countdown
         let fontSize: CGFloat = timeText.count > 5 ? 23 : (p.isDark ? 27 : 32)
         let timeAttrs: [NSAttributedString.Key: Any] = [
@@ -732,16 +668,14 @@ private final class FocusDialView: FlippedView {
             .foregroundColor: p.primaryText
         ]
         let tSize = (timeText as NSString).size(withAttributes: timeAttrs)
-        (timeText as NSString).draw(at: CGPoint(x: center.x - tSize.width / 2, y: center.y - tSize.height / 2 - 6),
+        (timeText as NSString).draw(at: CGPoint(x: center.x - tSize.width / 2, y: center.y - tSize.height / 2 - (state == .idle ? 0 : 6)),
                                     withAttributes: timeAttrs)
 
         // Sub status label under numbers
         let subText: String
         let subColor: NSColor
         switch state {
-        case .idle:
-            subText = tr("点击数字直输", "Click to type")
-            subColor = p.mutedText
+        case .idle: return
         case .running:
             subText = isShortBreak ? tr("● 短休中", "● On a break") : tr("● 专注中", "● Focusing")
             subColor = p.isDark ? p.focusAccent : p.primaryText

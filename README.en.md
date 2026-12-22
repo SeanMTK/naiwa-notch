@@ -14,11 +14,17 @@ This public beta has yet to be notarized by Apple. If macOS cannot verify the de
 
 **Upgrading from v0.2.0?** Quit Naifrog and replace the old copy in Applications once. Starting with v0.2.1, Settings → Updates lets you check for releases, turn off automatic checks or view release history.
 
-## Windows preview
+## Windows
 
-**[Download for Windows 10/11 x64 (EXE)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-Windows-x64.exe)**
+**[Download for Windows 10 (2004+) / 11 x64 (EXE)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-Windows-x64.exe)**
 
-Run the installer and launch Naifrog from Start. Hover over the frog at the top of the primary display. Click the desk for focus, the weights for exercise, the water cooler for a drink or the bed for a nap. Use Settings for reminders, dark mode, English and updates. The tray icon also provides an exit menu. This preview supports local tasks and focus celebrations. Calendar sync, live weather, music controls and the away animation are currently Mac-only. Windows may warn about an unknown publisher because this installer lacks an Authenticode signature.
+Run the installer and launch Naifrog from Start. Hover over the frog at the top of the primary display. Click the desk for focus, the weights for exercise, the water cooler for a drink or the bed for a nap. Use Settings for reminders, dark mode, English and updates. The tray icon also provides an exit menu.
+
+- **Reminders & focus** · Choose 5, 15, 30 or 60 minutes for water and movement. Enter 0 to turn them off. Start a session from Tasks, pause it, take a short break or enable overtime in Routine.
+- **Calendar** · Set a task time in HH:mm. Calendar supports local events, .ics export and opt-in access to classic Outlook’s default calendar. The app reads eight days, refreshes every five minutes and writes only via “Create in Outlook”. New Outlook users can import .ics files. Disconnecting removes cached Outlook entries.
+- **Room** · Choose a city under Weather for Open-Meteo forecasts. Search text and selected coordinates are sent to Open-Meteo. Click the window to change the scene. Use ♫ for players that publish Windows media sessions. Routine includes automatic sleep and idle knocks with a mute option.
+
+Windows may warn about an unknown publisher because this installer lacks an Authenticode signature.
 
 Both apps check GitHub Pages automatically by default and ask before installing updates. They verify signed feeds and packages. First-time downloads can be checked against SHA256SUMS on the release page. See the [release guide](docs/RELEASING.md) for the build workflow. The trailer and feature guide below show the Mac edition.
 

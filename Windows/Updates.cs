@@ -30,13 +30,15 @@ partial class Room
     {
         if (checking) return;
         checking = true;
-        try {
+        try
+        {
             var json = await client.GetByteArrayAsync(Feed);
             var sig = await client.GetStringAsync(Feed + ".sig");
             if (!Valid(json, Convert.FromBase64String(sig))) throw new InvalidDataException();
             var update = JsonSerializer.Deserialize<Update>(json)!;
             var version = Version.Parse(update.Version);
-            if (version <= current) {
+            if (version <= current)
+            {
                 if (manual) MessageBox.Show(this, T("已经是最新版", "You're up to date."), "Naifrog");
                 return;
             }
@@ -51,9 +53,12 @@ partial class Room
             await File.WriteAllBytesAsync(path, bytes);
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             Close();
-        } catch (Exception) {
+        }
+        catch (Exception)
+        {
             if (manual || checkingDownload) MessageBox.Show(this, T("无法获取或验证更新，请稍后重试。", "Could not fetch or verify this update. Try again later."), "Naifrog");
-        } finally { checking = checkingDownload = false; }
+        }
+        finally { checking = checkingDownload = false; }
     }
     bool checkingDownload;
 }
