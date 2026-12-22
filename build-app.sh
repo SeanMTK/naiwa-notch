@@ -24,6 +24,9 @@ ln -s Versions/Current/Resources "$framework/Resources"
 ln -s Versions/Current/MediaRemoteAdapter "$framework/MediaRemoteAdapter"
 cp "$adapter/Info.plist" "$framework/Versions/A/Resources/"
 cp "$adapter/bin/mediaremote-adapter.pl" "$contents/Resources/"
+bash "$project_dir/Scripts/sparkle.sh"
+ditto "$build_dir/sparkle/Sparkle.framework" "$contents/Frameworks/Sparkle.framework"
+cp "$build_dir/sparkle/LICENSE" "$contents/Resources/Sparkle-LICENSE.txt"
 app_slices=()
 adapter_slices=()
 for arch in "${architectures[@]}"; do
@@ -39,7 +42,7 @@ for arch in "${architectures[@]}"; do
       "$adapter"/src/{adapter,private,utility}/*.m -o "$slice_dir/MediaRemoteAdapter"
 
   xcrun swiftc -target "$target" -O -module-cache-path "$build_dir/ModuleCache" \
-    -framework AppKit -framework Carbon -framework IOKit -framework UserNotifications -framework EventKit -framework QuartzCore \
+    -F "$build_dir/sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks -framework AppKit -framework Carbon -framework IOKit -framework UserNotifications -framework EventKit -framework QuartzCore \
     "$project_dir/Core/AppLanguage.swift" \
     "$project_dir/Core/AppTheme.swift" \
     "$project_dir/Core/IdleMonitor.swift" \

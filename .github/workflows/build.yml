@@ -1,0 +1,53 @@
+name: Build and test
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scenes:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash Scripts/windows-art.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scenes
+          path: build/Scenes
+          retention-days: 1
+  windows:
+    needs: scenes
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: scenes
+          path: build/Scenes
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: ./Windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/dist/*.exe
+          if-no-files-found: error
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash Tests/run-tests.sh
+      - run: bash Scripts/mac-package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: build/dist/*.dmg
+          if-no-files-found: error

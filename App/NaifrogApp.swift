@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 
 @main
 struct NaifrogApp {
@@ -13,7 +14,68 @@ struct NaifrogApp {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, UpdateService, @preconcurrency SPUStandardUserDriverDelegate {
+    private lazy var updates = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
+    private var updatePanel: NSPanel?
+    var automaticChecks: Bool {
+        get { updates.updater.automaticallyChecksForUpdates }
+        set { updates.updater.automaticallyChecksForUpdates = newValue }
+    }
+
+    @objc func checkNow() {
+        dismissUpdate()
+        NSApp.activate(ignoringOtherApps: true)
+        updates.checkForUpdates(nil)
+    }
+
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem,
+                                                               andInImmediateFocus immediateFocus: Bool) -> Bool {
+        false
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handle: Bool, forUpdate update: SUAppcastItem,
+                                                    state: SPUUserUpdateState) {
+        guard !handle, !state.userInitiated, let screen = NotchController.preferredScreen() else { return }
+        statusItem?.button?.title = " •"
+        let panel = NSPanel(contentRect: NSRect(x: screen.frame.midX - 164, y: screen.visibleFrame.maxY - 118,
+                                                width: 328, height: 108),
+                            styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        panel.level = .popUpMenu
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        let card = NSVisualEffectView(frame: panel.contentView!.bounds)
+        card.material = .popover
+        card.state = .active
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 16
+        card.layer?.masksToBounds = true
+        panel.contentView = card
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.frame = NSRect(x: 12, y: 40, width: 56, height: 56)
+        let title = NSTextField(labelWithString: tr("我又学会新东西啦！", "I've learned something new!"))
+        title.font = .boldSystemFont(ofSize: 15)
+        title.frame = NSRect(x: 76, y: 68, width: 248, height: 22)
+        let version = NSTextField(labelWithString: tr("奶蛙", "Naifrog") + "  v" + update.displayVersionString)
+        version.frame = NSRect(x: 76, y: 46, width: 240, height: 20)
+        let later = NSButton(title: tr("稍后再说", "Later"), target: self, action: #selector(dismissUpdate))
+        let show = NSButton(title: tr("查看更新", "View Update"), target: self, action: #selector(checkNow))
+        later.frame = NSRect(x: 58, y: 7, width: 120, height: 33)
+        show.frame = NSRect(x: 178, y: 7, width: 140, height: 33)
+        for view in [icon, title, version, later, show] as [NSView] { card.addSubview(view) }
+        updatePanel = panel
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func dismissUpdate() {
+        updatePanel?.orderOut(nil)
+        updatePanel = nil
+        statusItem?.button?.title = ""
+    }
+
+    func standardUserDriverWillFinishUpdateSession() { dismissUpdate() }
+
     private var controller: NotchController?
     private var statusItem: NSStatusItem?
     private var hoverItem: NSMenuItem?
@@ -33,6 +95,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             notch.onStateChange = { [weak self] in self?.updateChecks() }
             notch.onLanguageSelected = { [weak self] in self?.selectLanguage($0) }
             controller = notch
+            UpdatePane.service = self
+            updates.startUpdater()
             installMenu()
             notch.start()
             if CommandLine.arguments.contains("--language-settings") {
@@ -101,6 +165,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item(tr("事件提醒", "Reminders"), #selector(openReminders)))
         menu.addItem(item(tr("试播专注庆祝", "Preview Focus Celebration"), #selector(previewCelebration)))
         menu.addItem(item(tr("音乐控制", "Music Controls"), #selector(openMusic)))
+        menu.addItem(item(tr("检查更新…", "Check for Updates…"), #selector(checkNow)))
         menu.addItem(item(tr("设置…", "Settings…"), #selector(openSettings)))
         menu.addItem(.separator())
 

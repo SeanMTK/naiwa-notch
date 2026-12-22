@@ -1,0 +1,13 @@
+$ErrorActionPreference = 'Stop'
+$version = [regex]::Match((Get-Content -Raw App/Info.plist), 'CFBundleShortVersionString</key>\s*<string>([\d.]+)').Groups[1].Value
+if (!$version) { throw 'Missing app version' }
+dotnet publish Windows/Naifrog.csproj -p:Version=$version -c Release -o build/win
+if ($LASTEXITCODE) { throw 'Publish failed' }
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /DAppVersion=$version Windows/Setup.iss
+if ($LASTEXITCODE) { throw 'Packaging failed' }
+$test = Join-Path $env:RUNNER_TEMP 'Installed'
+$p = Start-Process build/dist/Naifrog-Windows-x64.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$test`"" -PassThru -Wait
+if ($p.ExitCode -ne 0) { throw 'Installation failed' }
+$p = Start-Process "$test\Naifrog.exe" -ArgumentList '--test' -PassThru -Wait
+if ($p.ExitCode -ne 0) { throw "Smoke test failed $($p.ExitCode)" }
+Write-Output 'PASS installed app, bilingual UI, themes, all animation frames and confirmations'

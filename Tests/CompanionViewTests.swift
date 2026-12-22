@@ -5,6 +5,7 @@ import AppKit
         if CommandLine.arguments.contains("--check-english") {
             precondition(AppLanguage.current == .english)
             precondition(SettingsTab.general.title == "General")
+            precondition(SettingsTab.updates.title == "Updates")
             precondition(ReminderConfirmationState(kind: .water, elapsed: 1, dismissElapsed: nil).text == "Had some water?")
             precondition(WeatherMode.automatic.title == "Live Weather")
         } else {

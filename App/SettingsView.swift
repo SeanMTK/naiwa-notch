@@ -5,12 +5,14 @@ enum SettingsTab: Int, CaseIterable {
     case weather
     case calendar
     case companion
+    case updates
 
     var title: String {
         switch self {
         case .general: return tr("通用与外观", "General")
         case .weather: return tr("窗外天气", "Weather")
         case .calendar: return tr("日历与提醒", "Calendar")
+        case .updates: return tr("软件更新", "Updates")
         case .companion: return tr("陪伴与作息", "Routine")
         }
     }
@@ -21,6 +23,7 @@ enum SettingsTab: Int, CaseIterable {
         case .weather: return "cloud.sun"
         case .calendar: return "calendar.badge.clock"
         case .companion: return "moon.stars"
+        case .updates: return "arrow.down.circle"
         }
     }
 }
@@ -41,6 +44,7 @@ final class SettingsView: FlippedView {
 
     private let sidebar = SettingsSidebarView()
     private let contentArea = FlippedView()
+    private let updates = UpdatePane()
     private let generalPane = GeneralSettingsPane()
     let weatherSettings = WeatherSettingsView(frame: .zero)
     let idleSettings = IdleSettingsView(frame:.zero)
@@ -69,7 +73,7 @@ final class SettingsView: FlippedView {
 
         agendaSettings.onSelectDefaultCalendar = { [weak self] in self?.onSelectCalendarAction?() }
 
-        for pane in [generalPane, weatherSettings, agendaSettings, idleSettings] as [NSView] {
+        for pane in [generalPane, weatherSettings, agendaSettings, idleSettings, updates] as [NSView] {
             pane.wantsLayer = true
             pane.clipsToBounds = true
             contentArea.addSubview(pane)
@@ -109,6 +113,8 @@ final class SettingsView: FlippedView {
         generalPane.isHidden = activeTab != .general
         weatherSettings.isHidden = activeTab != .weather
         agendaSettings.isHidden = activeTab != .calendar
+        updates.isHidden = activeTab != .updates
+        if !updates.isHidden { updates.refresh() }
         idleSettings.isHidden = activeTab != .companion
         needsLayout = true
         needsDisplay = true
@@ -119,6 +125,7 @@ final class SettingsView: FlippedView {
                 opensOnHover: Bool, roomSize: RoomSize) {
         self.theme = theme
         sidebar.update(activeTab: activeTab, theme: theme)
+        updates.appearance = NSAppearance(named: theme.palette.isDark ? .darkAqua : .aqua)
         generalPane.update(theme: theme, allowOvertimeFlow: allowOvertimeFlow, pinned: pinned,
                            opensOnHover: opensOnHover, roomSize: roomSize)
         needsLayout = true
@@ -138,6 +145,7 @@ final class SettingsView: FlippedView {
         generalPane.frame = contentBounds
         weatherSettings.frame = contentBounds
         agendaSettings.frame = contentBounds
+        updates.frame = contentBounds
         idleSettings.frame = contentBounds
     }
 
@@ -190,7 +198,7 @@ private final class SettingsSidebarView: FlippedView {
         super.layout()
         let padX: CGFloat = 8
         let topY: CGFloat = 12
-        let gap: CGFloat = 6
+        let gap: CGFloat = min(6, max(1, (bounds.height - 184) / 4))
         let btnH: CGFloat = 32
         let btnW = max(1, bounds.width - padX * 2 - 1)
         for (i, btn) in buttons.enumerated() {
@@ -695,5 +703,39 @@ private final class ThemeSwatchCard: NSControl {
             ]
             ("✓" as NSString).draw(at: CGPoint(x: bounds.width - 15, y: bounds.height - 20), withAttributes: checkAttrs)
         }
+    }
+}
+
+@MainActor protocol UpdateService: AnyObject {
+    var automaticChecks: Bool { get set }
+    func checkNow()
+}
+
+final class UpdatePane: FlippedView {
+    static weak var service: UpdateService?
+    private let automatic = NSButton(checkboxWithTitle: tr("自动检查更新", "Automatically check for updates"),
+                                     target: nil, action: #selector(toggleChecks))
+
+    init() {
+        super.init(frame: .zero)
+        automatic.target = self
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+        let heading = NSTextField(labelWithString: tr("奶蛙", "Naifrog") + "  v" + version)
+        heading.font = .boldSystemFont(ofSize: 17)
+        let check = NSButton(title: tr("检查更新…", "Check for Updates…"), target: self, action: #selector(checkNow))
+        let history = NSButton(title: tr("历史版本", "Release History"), target: self, action: #selector(openHistory))
+        heading.frame = CGRect(x: 20, y: 21, width: 300, height: 26)
+        automatic.frame = CGRect(x: 20, y: 60, width: 300, height: 24)
+        check.frame = CGRect(x: 14, y: 103, width: 164, height: 34)
+        history.frame = CGRect(x: 180, y: 103, width: 146, height: 34)
+        for view in [heading, automatic, check, history] as [NSView] { addSubview(view) }
+    }
+
+    required init?(coder: NSCoder) { nil }
+    func refresh() { automatic.state = Self.service?.automaticChecks == true ? .on : .off }
+    @objc private func toggleChecks() { Self.service?.automaticChecks = automatic.state == .on }
+    @objc private func checkNow() { Self.service?.checkNow() }
+    @objc private func openHistory() {
+        NSWorkspace.shared.open(URL(string: "https://github.com/xuyanggao81-gif/naiwa-notch/releases")!)
     }
 }
