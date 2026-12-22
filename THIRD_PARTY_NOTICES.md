@@ -65,3 +65,7 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Updates and Windows distribution
+
+The Mac build bundles [Sparkle](https://github.com/sparkle-project/Sparkle) with its license in Contents/Resources/Sparkle-LICENSE.txt. The Windows edition uses [Bouncy Castle for C#](https://www.bouncycastle.org/licence.html) for Ed25519 verification and the self-contained [Microsoft .NET runtime](https://github.com/dotnet/runtime). Windows setup is built with [Inno Setup](https://jrsoftware.org/isinfo.php).

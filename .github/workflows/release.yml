@@ -1,0 +1,93 @@
+name: Release Naifrog
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+concurrency:
+  group: naifrog-release
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version and build number
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          python3 - <<'PY'
+          import os, plistlib, re, subprocess
+          from pathlib import Path
+          info = plistlib.loads(Path("App/Info.plist").read_bytes())
+          tag = os.environ["GITHUB_REF_NAME"]
+          assert re.fullmatch(r"v\d+\.\d+\.\d+", tag)
+          assert tag == "v" + info["CFBundleShortVersionString"]
+          def version(t): return tuple(map(int,t[1:].split(".")))
+          for old in subprocess.check_output(["git","tag"],text=True).splitlines():
+              if old == tag or not re.fullmatch(r"v\d+\.\d+\.\d+",old): continue
+              assert version(tag) > version(old), old
+              before = plistlib.loads(subprocess.check_output(["git","show",old+":App/Info.plist"]))
+              assert int(info["CFBundleVersion"]) > int(before["CFBundleVersion"]), old
+          PY
+  build:
+    needs: validate
+    uses: ./.github/workflows/build.yml
+  release:
+    needs: build
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: build/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: build/dist
+      - name: Prepare release notes and signing tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash Scripts/sparkle.sh
+          if [[ -f "docs/releases/$GITHUB_REF_NAME.md" ]]; then
+            cp "docs/releases/$GITHUB_REF_NAME.md" build/notes.md
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body > build/notes.md
+          fi
+      - name: Sign both feeds and installers
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: python3 Scripts/sign-release.py
+      - name: Verify with embedded public key
+        run: |
+          xcrun swift Scripts/verify.swift
+          cd build/dist
+          shasum -a 256 *.dmg *.exe > SHA256SUMS
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+      - name: Publish tested installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "Naifrog $GITHUB_REF_NAME · macOS + Windows" --notes-file build/notes.md build/dist/*
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
