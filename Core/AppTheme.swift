@@ -17,8 +17,8 @@ enum AppTheme: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .darkNotch: "深色刘海"
-        case .cozyRoom: "小屋同色"
+        case .darkNotch: tr("深色刘海", "Dark Milano")
+        case .cozyRoom: tr("小屋同色", "Light Wood")
         }
     }
 

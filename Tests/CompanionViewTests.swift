@@ -2,6 +2,21 @@ import AppKit
 
 @main struct CompanionViewTests {
     @MainActor static func main() throws {
+        if CommandLine.arguments.contains("--check-english") {
+            precondition(AppLanguage.current == .english)
+            precondition(SettingsTab.general.title == "General")
+            precondition(ReminderConfirmationState(kind: .water, elapsed: 1, dismissElapsed: nil).text == "Had some water?")
+            precondition(WeatherMode.automatic.title == "Live Weather")
+        } else {
+            let suite = "language-tests-" + UUID().uuidString
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            precondition(AppLanguage.preferred(in: defaults) == .simplifiedChinese)
+            AppLanguage.english.save(in: defaults)
+            precondition(AppLanguage.preferred(in: UserDefaults(suiteName: suite)!) == .english)
+            AppLanguage.simplifiedChinese.save(in: defaults)
+            precondition(AppLanguage.preferred(in: defaults) == .simplifiedChinese)
+        }
         let artwork = try RoomArtwork(
             studyRoom: URL(fileURLWithPath:"Art/Scenes/奶蛙小房间-双状态概念稿.png"),
             frog: URL(fileURLWithPath:"Art/Characters/naifrog/references/奶蛙-低像素角色小样.png"))
@@ -27,13 +42,13 @@ import AppKit
             room.isInteractive = true
             room.layout()
             let buttons = room.subviews.compactMap { $0 as? ClearActionButton }
-            let bed = buttons.first { $0.accessibilityLabel()?.contains("小床") == true }!
-            let water = buttons.first { $0.accessibilityLabel() == "饮水机，喝水" }!
+            let bed = buttons.first { $0.accessibilityLabel() == tr("小床，上床睡觉或唤醒奶蛙", "Bed · Put Naifrog to sleep or wake it up") }!
+            let water = buttons.first { $0.accessibilityLabel() == tr("饮水机，喝水", "Water cooler · Take a sip") }!
             precondition(bed.isEnabled && water.isEnabled)
             room.focusCelebration = .init(time:1.2,label:"专注 30 分钟完成 · 点这里查看关联待办")
             room.layout()
             precondition(!bed.isEnabled && !water.isEnabled)
-            let badge = buttons.first { !$0.isHidden && $0.isEnabled && $0.toolTip == "打开专注时长" }!
+            let badge = buttons.first { !$0.isHidden && $0.isEnabled && $0.toolTip == tr("打开专注时长", "Open Focus Timer") }!
             precondition(room.bounds.contains(badge.frame))
             var opened = false
             room.onDesk = { opened = true }
@@ -44,6 +59,22 @@ import AppKit
             room.isInteractive = false
             precondition(!room.windowPainter.isAnimating)
             for theme in AppTheme.allCases {
+                let general = SettingsView(frame: CGRect(x: 0, y: 0, width: size.canvas.width - 24,
+                                                         height: size.canvas.height - 37))
+                general.update(theme: theme, allowOvertimeFlow: false, pinned: false,
+                               opensOnHover: true, roomSize: size)
+                general.layout()
+                let pane = general.subviews[1].subviews[0]
+                pane.layout()
+                let language = pane.subviews.compactMap { $0 as? StyledPillButton }
+                    .filter { AppLanguage.allCases.map(\.title).contains($0.titleText) }
+                precondition(language.count == 2)
+                precondition(language.allSatisfy { pane.bounds.contains($0.frame) })
+                precondition(!language[0].frame.intersects(language[1].frame))
+                var selected: AppLanguage?
+                general.onLanguageSelected = { selected = $0 }
+                language.first(where: { $0.titleText == AppLanguage.english.title })?.onClick?()
+                precondition(selected == .english)
                 settings.frame = CGRect(x:0,y:0,width:size.canvas.width - 24 - (size == .compact ? 102 : 112),
                                         height:size.canvas.height - 37)
                 settings.update(prefs,theme:theme)

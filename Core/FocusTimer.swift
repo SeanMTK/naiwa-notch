@@ -154,7 +154,7 @@ final class FocusTimer {
         let finish = Date().addingTimeInterval(remainingSeconds)
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
-        return "预计 \(formatter.string(from: finish)) 完成"
+        return tr("预计 \(formatter.string(from: finish)) 完成", "Ends at \(formatter.string(from: finish))")
     }
 
     func setMinutes(_ minutes: Int) {

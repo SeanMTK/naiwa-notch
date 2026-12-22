@@ -13,9 +13,9 @@ enum RoomSize: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .compact: "紧凑"
-        case .regular: "标准"
-        case .large: "宽敞"
+        case .compact: tr("紧凑", "Small")
+        case .regular: tr("标准", "Medium")
+        case .large: tr("宽敞", "Large")
         }
     }
 }

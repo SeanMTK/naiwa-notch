@@ -136,7 +136,7 @@ final class StageCanvas: FlippedView {
     init(geometry: BreakoutStage) {
         self.geometry = geometry
         super.init(frame:CGRect(origin:.zero,size:geometry.size))
-        setAccessibilityLabel("点击奶蛙，结束久置提醒")
+        setAccessibilityLabel(tr("点击奶蛙，结束久置提醒", "Click Naifrog to dismiss the idle alert"))
     }
     required init?(coder:NSCoder) { nil }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }

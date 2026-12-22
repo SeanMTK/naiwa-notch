@@ -27,15 +27,15 @@ struct CalendarEventItem: Identifiable, Equatable {
 
     var relativeDayBadge: (text: String, style: DayStyle) {
         let cal = Calendar.current
-        if cal.isDateInToday(startDate) { return ("今天", .today) }
-        if cal.isDateInTomorrow(startDate) { return ("明天", .tomorrow) }
+        if cal.isDateInToday(startDate) { return (tr("今天", "Today"), .today) }
+        if cal.isDateInTomorrow(startDate) { return (tr("明天", "Tomorrow"), .tomorrow) }
         let formatter = DateFormatter()
         formatter.dateFormat = "MM/dd"
         return (formatter.string(from: startDate), .later)
     }
 
     var timeText: String {
-        if isAllDay { return "全天" }
+        if isAllDay { return tr("全天", "All day") }
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         let start = formatter.string(from: startDate)
@@ -65,9 +65,9 @@ enum CalendarBridgeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notAuthorized: "尚未授权访问 Mac 系统日历"
-        case .noWritableCalendar: "未找到可写入的 Mac 日历账户"
-        case .emptyTitle: "请输入事件名称"
+        case .notAuthorized: tr("尚未授权访问 Mac 系统日历", "Mac Calendar access is required.")
+        case .noWritableCalendar: tr("未找到可写入的 Mac 日历账户", "No writable Mac calendars found.")
+        case .emptyTitle: tr("请输入事件名称", "Enter an event title.")
         }
     }
 }
@@ -224,7 +224,7 @@ final class CalendarBridge {
             CalendarEventItem(
                 id: "\(event.eventIdentifier ?? UUID().uuidString)_\(event.startDate.timeIntervalSince1970)",
                 calendarItemIdentifier: event.calendarItemIdentifier,
-                title: (event.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "未命名日程",
+                title: (event.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? tr("未命名日程", "Untitled event"),
                 startDate: event.startDate,
                 endDate: event.endDate,
                 isAllDay: event.isAllDay,

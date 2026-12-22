@@ -24,6 +24,15 @@ enum WeatherMode: String, CaseIterable {
     case sunny = "始终晴天"
     case rain = "雨天氛围"
     case night = "夜晚氛围"
+
+    var title: String {
+        switch self {
+        case .automatic: tr(rawValue, "Live Weather")
+        case .sunny: tr(rawValue, "Sunny")
+        case .rain: tr(rawValue, "Rainy")
+        case .night: tr(rawValue, "Night")
+        }
+    }
 }
 
 struct WindowScene: Equatable {
@@ -53,16 +62,16 @@ struct WindowScene: Equatable {
 
     var summary: String {
         switch sky {
-        case .storm: return "雷雨"
-        case .rain: return "雨"
-        case .snow: return "雪"
-        case .cloud: return "多云"
+        case .storm: return tr("雷雨", "Storm")
+        case .rain: return tr("雨", "Rain")
+        case .snow: return tr("雪", "Snow")
+        case .cloud: return tr("多云", "Cloudy")
         case .clear:
             switch light {
-            case .day: return "晴"
-            case .night: return "晴夜"
-            case .dawn: return "日出"
-            case .dusk: return "黄昏"
+            case .day: return tr("晴", "Clear")
+            case .night: return tr("晴夜", "Clear night")
+            case .dawn: return tr("日出", "Sunrise")
+            case .dusk: return tr("黄昏", "Dusk")
             }
         }
     }
@@ -146,7 +155,7 @@ struct OpenMeteoProvider: WeatherProvider {
 
     func search(_ query: String) async throws -> [WeatherCity] {
         let data = try await request("https://geocoding-api.open-meteo.com/v1/search",
-                                     ["name": query, "count": "12", "language": "zh", "format": "json"])
+                                     ["name": query, "count": "12", "language": tr("zh", "en"), "format": "json"])
         return try JSONDecoder().decode(Search.self, from: data).results ?? []
     }
 
@@ -310,20 +319,20 @@ final class WeatherService {
     func display(at date: Date) -> WeatherDisplay {
         let local = WindowScene.local(at: date).applying(mode)
         guard let city else {
-            return WeatherDisplay(scene: local, headline: "如果想看窗外天气，去设置中选择城市哦",
-                outlook: "选择城市", needsCity: true, showHint: !defaults.bool(forKey: "weather.hintShown"))
+            return WeatherDisplay(scene: local, headline: tr("如果想看窗外天气，去设置中选择城市哦", "Choose a city in Settings to see the weather"),
+                outlook: tr("选择城市", "Choose city"), needsCity: true, showHint: !defaults.bool(forKey: "weather.hintShown"))
         }
         guard let cached, cached.valid(for: city, at: date), let current = cached.hour(at: date) else {
-            return WeatherDisplay(scene: local, headline: city.name + (offline ? " · 暂无预报" : " · 正在更新"),
-                                  outlook: "暂按本地时间显示晴朗昼夜", needsCity: false, showHint: false)
+            return WeatherDisplay(scene: local, headline: city.name + (offline ? tr(" · 暂无预报", " · No forecast") : tr(" · 正在更新", " · Updating")),
+                                  outlook: tr("暂按本地时间显示晴朗昼夜", "Showing clear skies using local time"), needsCity: false, showHint: false)
         }
         let scene = WindowScene(date: date, code: current.code, sunrise: current.sunrise, sunset: current.sunset)
-        let text = "\(city.name)  \(Int(current.degrees.rounded()))°C  ·  \(scene.summary)" + (offline ? "（缓存）" : "")
+        let text = "\(city.name)  \(Int(current.degrees.rounded()))°C  ·  \(scene.summary)" + (offline ? tr("（缓存）", " (cached)") : "")
         let outlook = [0, 2, 4].compactMap { offset -> String? in
             let instant = date.addingTimeInterval(Double(offset) * 3600)
             guard let hour = cached.hour(at: instant) else { return nil }
             let forecast = WindowScene(date: instant, code: hour.code, sunrise: hour.sunrise, sunset: hour.sunset)
-            return "\(cached.calendar.component(.hour, from: instant))时 \(forecast.summary)"
+            return tr("\(cached.calendar.component(.hour, from: instant))时 \(forecast.summary)", "\(cached.calendar.component(.hour, from: instant)):00 \(forecast.summary)")
         }.joined(separator: "  →  ")
         return WeatherDisplay(scene: scene.applying(mode), headline: text, outlook: outlook, needsCity: false, showHint: false)
     }

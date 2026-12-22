@@ -11,16 +11,16 @@ final class WeatherSettingsView: FlippedView {
     private let document = FlippedView()
     private var rows: [StyledPillButton] = []
     private var modes: [StyledPillButton] = []
-    private var status = "输入城市名，按回车搜索"
+    private var status = tr("输入城市名，按回车搜索", "Type a city and press Return")
     private var searching: Task<Void, Never>?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         wantsLayer = true
         clipsToBounds = true
-        search.titleText = "搜索"
+        search.titleText = tr("搜索", "Search")
         search.onClick = { [weak self] in self?.searchCities() }
-        clear.titleText = "清除"
+        clear.titleText = tr("清除", "Clear")
         clear.onClick = { [weak self] in
             guard let self else { return }
             self.endEditing()
@@ -29,7 +29,7 @@ final class WeatherSettingsView: FlippedView {
             self.rows.forEach { $0.removeFromSuperview() }
             self.rows = []
             self.input.stringValue = ""
-            self.status = "输入城市名，按回车搜索"
+            self.status = tr("输入城市名，按回车搜索", "Type a city and press Return")
             self.service?.choose(nil)
         }
         input.font = .systemFont(ofSize: 11)
@@ -42,7 +42,7 @@ final class WeatherSettingsView: FlippedView {
         for view in [search, clear, input, list] as [NSView] { addSubview(view) }
         for mode in WeatherMode.allCases {
             let button = StyledPillButton()
-            button.titleText = mode.rawValue
+            button.titleText = mode.title
             button.onClick = { [weak self] in
                 self?.endEditing()
                 self?.service?.setMode(mode)
@@ -65,7 +65,7 @@ final class WeatherSettingsView: FlippedView {
     func deactivate() {
         endEditing()
         searching?.cancel()
-        if searching != nil { status = "输入城市名，按回车搜索" }
+        if searching != nil { status = tr("输入城市名，按回车搜索", "Type a city and press Return") }
         searching = nil
     }
 
@@ -81,7 +81,7 @@ final class WeatherSettingsView: FlippedView {
         clear.style(theme)
         clear.isHidden = display.needsCity
         input.textColor = p.primaryText
-        input.placeholderAttributedString = NSAttributedString(string: "搜索城市，例如上海", attributes: [.foregroundColor: p.mutedText])
+        input.placeholderAttributedString = NSAttributedString(string: tr("搜索城市，例如上海", "Search for a city"), attributes: [.foregroundColor: p.mutedText])
         for (mode, button) in zip(WeatherMode.allCases, modes) {
             button.style(theme, primary: mode == service?.mode, size: 10.5)
         }
@@ -97,15 +97,15 @@ final class WeatherSettingsView: FlippedView {
         rows = []
         needsDisplay = true
         guard query.count >= 2, let service else {
-            status = "请输入至少两个字或字母"
+            status = tr("请输入至少两个字或字母", "Enter at least two characters")
             return
         }
-        status = "正在搜索城市…"
+        status = tr("正在搜索城市…", "Searching…")
         searching = Task { [weak self] in
             let results = try? await service.search(query)
             guard let self, !Task.isCancelled else { return }
             self.searching = nil
-            self.status = results == nil ? "搜索失败，请检查网络后重试" : "没有找到城市，试试拼音或英文"
+            self.status = results == nil ? tr("搜索失败，请检查网络后重试", "Search failed. Check your connection.") : tr("没有找到城市，试试拼音或英文", "No cities found. Try another spelling.")
             self.rows = (results ?? []).map { city in
                 let button = StyledPillButton()
                 let text = city.displayName
@@ -119,7 +119,7 @@ final class WeatherSettingsView: FlippedView {
                     self.service?.choose(city)
                     self.rows.forEach { $0.removeFromSuperview() }
                     self.rows = []
-                    self.status = "已选 " + city.displayName
+                    self.status = tr("已选 ", "Selected ") + city.displayName
                     self.needsDisplay = true
                 }
                 self.document.addSubview(button)
@@ -172,16 +172,16 @@ final class WeatherSettingsView: FlippedView {
         box.lineWidth = p.isDark ? 1 : 1.5
         box.stroke()
 
-        let cityHeader = service?.city?.name ?? "窗外城市"
+        let cityHeader = service?.city?.name ?? tr("窗外城市", "City")
         drawPanelLabel(cityHeader, in: CGRect(x: padX + 1, y: 10, width: max(40, leftMaxX - padX - 42), height: 18),
                        color: p.primaryText, size: 11.5, weight: .bold)
-        drawPanelLabel("氛围模式", in: CGRect(x: rightX, y: 10, width: rightW, height: 18),
+        drawPanelLabel(tr("氛围模式", "Window scene"), in: CGRect(x: rightX, y: 10, width: rightW, height: 18),
                        color: p.primaryText, size: 11.5, weight: .bold)
 
         if rows.isEmpty {
             let textW = max(20, leftMaxX - padX - 4)
             drawPanelLabel(status, in: CGRect(x: padX + 2, y: 72, width: textW, height: 17), color: p.secondaryText, size: 10)
-            let info = display?.needsCity == false ? (display?.headline ?? "") : "自选城市 · 不申请定位权限"
+            let info = display?.needsCity == false ? (display?.headline ?? "") : tr("自选城市 · 不申请定位权限", "Choose a city manually")
             drawPanelLabel(info, in: CGRect(x: padX + 2, y: 95, width: textW, height: 17), color: p.primaryText, size: 11, weight: .bold)
             if display?.needsCity == false {
                 drawPanelLabel(display?.outlook ?? "", in: CGRect(x: padX + 2, y: 116, width: textW, height: 18), color: p.secondaryText, size: 10)
@@ -189,7 +189,7 @@ final class WeatherSettingsView: FlippedView {
         }
         drawPanelLabel("Open-Meteo · GeoNames", in: CGRect(x: padX + 1, y: bounds.height - 19, width: max(20, leftMaxX - padX), height: 14),
                        color: p.mutedText, size: 9)
-        drawPanelLabel("点小屋窗户查看逐时预报", in: CGRect(x: rightX, y: bounds.height - 19, width: rightW, height: 14),
+        drawPanelLabel(tr("点小屋窗户查看逐时预报", "Click the window for hourly weather"), in: CGRect(x: rightX, y: bounds.height - 19, width: rightW, height: 14),
                        color: p.mutedText, size: 9.5)
     }
 }
@@ -210,7 +210,7 @@ final class WeatherCallout: FlippedView {
         super.init(frame: frame)
         close.iconKind = .close
         close.style(.cozyRoom)
-        close.setAccessibilityLabel("关闭天气提示")
+        close.setAccessibilityLabel(tr("关闭天气提示", "Dismiss weather tip"))
         close.onClick = { [weak self] in self?.onClose?() }
         addSubview(close)
     }
@@ -233,8 +233,8 @@ final class WeatherCallout: FlippedView {
         p.border.setStroke()
         box.lineWidth = 1.5
         box.stroke()
-        let top = display.needsCity ? "如果想看窗外天气，" : display.headline
-        let bottom = display.needsCity ? "去设置中选择城市哦" : display.outlook
+        let top = display.needsCity ? tr("如果想看窗外天气，", "Want a weather view?") : display.headline
+        let bottom = display.needsCity ? tr("去设置中选择城市哦", "Choose a city in Settings") : display.outlook
         drawPanelLabel(top, in: CGRect(x: 9, y: 6, width: bounds.width - 38, height: 16),
                        color: p.primaryText, size: 10.5, weight: .semibold)
         drawPanelLabel(bottom, in: CGRect(x: 9, y: 23, width: bounds.width - 34, height: 16),

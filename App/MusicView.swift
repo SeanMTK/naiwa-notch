@@ -89,7 +89,7 @@ final class MusicView: FlippedView {
 
     private func configure() {
         coverButton.isHidden = track == nil
-        coverButton.toolTip = "打开" + (track?.player.name ?? "")
+        coverButton.toolTip = tr("打开", "Open") + (track?.player.name ?? "")
         coverButton.setAccessibilityLabel(coverButton.toolTip)
         for button in controls {
             button.isHidden = track == nil
@@ -199,9 +199,9 @@ final class MusicView: FlippedView {
         let x = coverFrame.maxX + 20, width = bounds.width - x - margin
         let cy = coverFrame.midY
         guard let track else {
-            drawPanelLabel("放首歌吧", in: CGRect(x:x, y:cy-39, width:width, height:28),
+            drawPanelLabel(tr("放首歌吧", "Play something"), in: CGRect(x:x, y:cy-39, width:width, height:28),
                            color:ink, size:20, weight:.heavy)
-            drawPanelLabel(hint ?? "在播放器里开始播放，这里就会显示歌曲和控制键。",
+            drawPanelLabel(hint ?? tr("在播放器里开始播放，这里就会显示歌曲和控制键。", "Start music in a player to see the track and controls here."),
                            in: CGRect(x:x, y:cy-8, width:width, height:20), color:p.secondaryText, size:11.5)
             drawBars()
             return
@@ -381,14 +381,14 @@ private final class MusicButton: NSButton {
         self.theme = theme
         let symbol: String
         switch command {
-        case .toggle: symbol = song.playing ? "pause.fill" : "play.fill"; toolTip = song.playing ? "暂停" : "播放"
-        case .previous: symbol = "backward.end.fill"; toolTip = "上一首"
-        case .next: symbol = "forward.end.fill"; toolTip = "下一首"
-        case .shuffle: symbol = "shuffle"; active = song.shuffled; toolTip = active ? "关闭随机播放" : "随机播放"
+        case .toggle: symbol = song.playing ? "pause.fill" : "play.fill"; toolTip = song.playing ? tr("暂停", "Pause") : tr("播放", "Play")
+        case .previous: symbol = "backward.end.fill"; toolTip = tr("上一首", "Previous")
+        case .next: symbol = "forward.end.fill"; toolTip = tr("下一首", "Next")
+        case .shuffle: symbol = "shuffle"; active = song.shuffled; toolTip = active ? tr("关闭随机播放", "Turn shuffle off") : tr("随机播放", "Shuffle")
         case .cycle:
             symbol = song.loop == .one ? "repeat.1" : "repeat"
             active = song.loop != .off
-            toolTip = song.loop == .one ? "关闭循环" : (active ? "单曲循环" : "列表循环")
+            toolTip = song.loop == .one ? tr("关闭循环", "Turn repeat off") : (active ? tr("单曲循环", "Repeat one") : tr("列表循环", "Repeat all"))
         case .seek: return
         }
         isEnabled = song.supports(command)

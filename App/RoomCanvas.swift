@@ -354,8 +354,8 @@ struct ReminderConfirmationState {
 
     var text: String {
         switch kind {
-        case .water: "喝过水了嘛"
-        case .exercise: "运动好了嘛"
+        case .water: tr("喝过水了嘛", "Had some water?")
+        case .exercise: tr("运动好了嘛", "Done exercising?")
         }
     }
 
@@ -519,32 +519,32 @@ final class RoomCanvas: FlippedView {
         super.init(frame: CGRect(origin: .zero, size: metrics.openSize))
         autoresizingMask = [.width, .height]
         for button in [deskButton, celebrationButton] {
-            button.toolTip = "打开专注时长"
-            button.setAccessibilityLabel("打开专注时长")
+            button.toolTip = tr("打开专注时长", "Open Focus Timer")
+            button.setAccessibilityLabel(tr("打开专注时长", "Open Focus Timer"))
             button.target = self
             button.action = #selector(deskTapped)
             button.isHidden = true
             addSubview(button)
         }
-        coolerButton.setAccessibilityLabel("饮水机，喝水")
+        coolerButton.setAccessibilityLabel(tr("饮水机，喝水", "Water cooler · Take a sip"))
         coolerButton.action = #selector(drink)
         coolerButton.target = self
         coolerButton.isHidden = true
         addSubview(coolerButton)
 
-        dumbbellRackButton.setAccessibilityLabel("哑铃架，举哑铃做飞鸟")
+        dumbbellRackButton.setAccessibilityLabel(tr("哑铃架，举哑铃做飞鸟", "Dumbbells · Do lateral raises"))
         dumbbellRackButton.action = #selector(exercise)
         dumbbellRackButton.target = self
         dumbbellRackButton.isHidden = true
         addSubview(dumbbellRackButton)
 
-        bedButton.setAccessibilityLabel("小床，上床睡觉或唤醒奶蛙")
+        bedButton.setAccessibilityLabel(tr("小床，上床睡觉或唤醒奶蛙", "Bed · Put Naifrog to sleep or wake it up"))
         bedButton.action = #selector(bedTapped)
         bedButton.target = self
         bedButton.isHidden = true
         addSubview(bedButton)
 
-        reminderBubbleButton.setAccessibilityLabel("确认已完成提醒")
+        reminderBubbleButton.setAccessibilityLabel(tr("确认已完成提醒", "Confirm reminder"))
         reminderBubbleButton.action = #selector(confirmReminder)
         reminderBubbleButton.target = self
         reminderBubbleButton.isHidden = true
@@ -552,7 +552,7 @@ final class RoomCanvas: FlippedView {
         agendaBubble.isHidden = true
         agendaBubble.wantsLayer = true
         addSubview(agendaBubble)
-        windowButton.setAccessibilityLabel("窗外天气")
+        windowButton.setAccessibilityLabel(tr("窗外天气", "Weather"))
         windowButton.target = self
         windowButton.action = #selector(windowTapped)
         windowButton.isHidden = true
@@ -618,7 +618,7 @@ final class RoomCanvas: FlippedView {
         dumbbellRackButton.isEnabled = idle
         let sleeping = bedtimeSleep?.stage == .sleepLoop
         bedButton.isEnabled = idle || (sleeping && agendaBubble.isHidden)
-        bedButton.toolTip = sleeping ? "点击叫醒奶蛙" : "点击让奶蛙去睡觉"
+        bedButton.toolTip = sleeping ? tr("点击叫醒奶蛙", "Wake Naifrog") : tr("点击让奶蛙去睡觉", "Put Naifrog to bed")
     }
 
     private func updateReminderBubbleButton() {
@@ -631,7 +631,7 @@ final class RoomCanvas: FlippedView {
         }
         let geom = reminderBubbleGeometry(for: confirm, in: layout)
         reminderBubbleButton.frame = geom.rect.insetBy(dx: -4, dy: -4)
-        reminderBubbleButton.setAccessibilityLabel("\(confirm.text)，点击确认完成")
+        reminderBubbleButton.setAccessibilityLabel(tr("\(confirm.text)，点击确认完成", "\(confirm.text) Click to confirm."))
         reminderBubbleButton.isHidden = false
         reminderBubbleButton.isEnabled = true
     }

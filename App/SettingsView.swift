@@ -8,10 +8,10 @@ enum SettingsTab: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .general: return "通用与外观"
-        case .weather: return "窗外天气"
-        case .calendar: return "日历与提醒"
-        case .companion: return "陪伴与作息"
+        case .general: return tr("通用与外观", "General")
+        case .weather: return tr("窗外天气", "Weather")
+        case .calendar: return tr("日历与提醒", "Calendar")
+        case .companion: return tr("陪伴与作息", "Routine")
         }
     }
 
@@ -28,6 +28,7 @@ enum SettingsTab: Int, CaseIterable {
 /// Top-level Settings page with a fixed macOS-style left sidebar and a strictly mutually exclusive
 /// right content container so inactive tabs are always hidden and can never receive click-through or hover events.
 final class SettingsView: FlippedView {
+    var onLanguageSelected: ((AppLanguage) -> Void)?
     var onThemeSelected: ((AppTheme) -> Void)?
     var onToggleOvertimeFlow: ((Bool) -> Void)?
     var onTogglePin: ((Bool) -> Void)?
@@ -59,6 +60,7 @@ final class SettingsView: FlippedView {
         contentArea.clipsToBounds = true
         addSubview(contentArea)
 
+        generalPane.onLanguageSelected = { [weak self] in self?.onLanguageSelected?($0) }
         generalPane.onThemeSelected = { [weak self] theme in self?.onThemeSelected?(theme) }
         generalPane.onToggleOvertimeFlow = { [weak self] value in self?.onToggleOvertimeFlow?(value) }
         generalPane.onTogglePin = { [weak self] value in self?.onTogglePin?(value) }
@@ -334,6 +336,7 @@ private final class SettingsTabButton: NSControl {
 // MARK: - Tab 1: General & Appearance Pane
 
 private final class GeneralSettingsPane: FlippedView {
+    var onLanguageSelected: ((AppLanguage) -> Void)?
     var onThemeSelected: ((AppTheme) -> Void)?
     var onToggleOvertimeFlow: ((Bool) -> Void)?
     var onTogglePin: ((Bool) -> Void)?
@@ -354,6 +357,7 @@ private final class GeneralSettingsPane: FlippedView {
     private let overtimeSwitch = CompactToggleSwitch()
     private let pinSwitch = CompactToggleSwitch()
     private let hoverSwitch = CompactToggleSwitch()
+    private var languageButtons: [AppLanguage: StyledPillButton] = [:]
     private var sizeButtons: [RoomSize: StyledPillButton] = [:]
 
     override init(frame frameRect: NSRect) {
@@ -375,9 +379,24 @@ private final class GeneralSettingsPane: FlippedView {
         hoverSwitch.onToggle = { [weak self] value in self?.onToggleHover?(value) }
         addSubview(hoverSwitch)
 
+        for language in AppLanguage.allCases {
+            let button = StyledPillButton()
+            button.titleText = language.title
+            button.font = .systemFont(ofSize: 10.5, weight: .semibold)
+            button.setAccessibilityLabel(tr("语言", "Language") + ": " + language.title)
+            button.onClick = { [weak self] in
+                self?.onLanguageSelected?(language)
+                self?.updateLanguageButtons()
+                self?.needsDisplay = true
+            }
+            languageButtons[language] = button
+            addSubview(button)
+        }
+        updateLanguageButtons()
+
         for size in RoomSize.allCases {
             let btn = StyledPillButton()
-            btn.titleText = size.title
+            btn.titleText = size == .regular ? tr("标准", "Med") : size.title
             btn.onClick = { [weak self] in self?.onSelectRoomSize?(size) }
             sizeButtons[size] = btn
             addSubview(btn)
@@ -425,6 +444,19 @@ private final class GeneralSettingsPane: FlippedView {
         needsDisplay = true
     }
 
+    private func updateLanguageButtons() {
+        let p = theme.palette
+        let selected = AppLanguage.preferred()
+        for (language, button) in languageButtons {
+            let isSelected = language == selected
+            button.bgColor = isSelected ? p.focusAccent : p.cardBG
+            button.textColor = isSelected ? p.focusButtonText : p.primaryText
+            button.borderColor = p.border
+            button.cornerRadius = p.isDark ? 7 : 2
+            button.setAccessibilityValue(isSelected ? tr("已选择", "Selected") : "")
+        }
+    }
+
     private var leftRect: CGRect {
         let padX: CGFloat = 12
         let gap: CGFloat = 12
@@ -457,6 +489,11 @@ private final class GeneralSettingsPane: FlippedView {
         // Keep fixed order (Dark left, Cozy Room right) so cards never jump under cursor when clicked.
         darkCard.frame = CGRect(x: l.minX, y: l.minY + 20, width: cardW, height: cardH)
         roomCard.frame = darkCard.frame.offsetBy(dx: cardW + cardGap, dy: 0)
+        updateLanguageButtons()
+        for (index, language) in AppLanguage.allCases.enumerated() {
+            languageButtons[language]?.frame = CGRect(x: l.minX + CGFloat(index) * (cardW + cardGap),
+                                                      y: darkCard.frame.maxY + 23, width: cardW, height: 20)
+        }
 
         let r = rightRect
         overtimeSwitch.frame = CGRect(x: r.maxX - 36, y: preferenceRow(0).midY - 9, width: 28, height: 18)
@@ -490,16 +527,14 @@ private final class GeneralSettingsPane: FlippedView {
             .font: NSFont.systemFont(ofSize: p.isDark ? 11 : 12, weight: p.isDark ? .semibold : .bold),
             .foregroundColor: p.isDark ? p.secondaryText : p.primaryText
         ]
-        ("外观主题" as NSString).draw(at: CGPoint(x: l.minX + 1, y: l.minY), withAttributes: titleAttrs)
-        ("专注与窗口" as NSString).draw(at: CGPoint(x: r.minX + 1, y: r.minY), withAttributes: titleAttrs)
+        (tr("外观主题", "Appearance") as NSString).draw(at: CGPoint(x: l.minX + 1, y: l.minY), withAttributes: titleAttrs)
+        (tr("专注与窗口", "Focus & Window") as NSString).draw(at: CGPoint(x: r.minX + 1, y: r.minY), withAttributes: titleAttrs)
 
-        let tipAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.8, weight: .regular),
-            .foregroundColor: p.mutedText
-        ]
-        let tipY = darkCard.frame.maxY + 8
-        let tipRect = CGRect(x: l.minX + 1, y: tipY, width: l.width - 2, height: max(0, l.maxY - tipY))
-        ("深色为意式极简，浅色为原木小屋。" as NSString).draw(in: tipRect, withAttributes: tipAttrs)
+        let languageTitle = AppLanguage.preferred() == .current
+            ? tr("语言", "Language")
+            : tr("语言 · 重启后生效", "Language · Restart to apply")
+        (languageTitle as NSString).draw(at: CGPoint(x: l.minX + 1, y: darkCard.frame.maxY + 7),
+                                         withAttributes: titleAttrs)
 
         if !p.isDark {
             p.border.setFill()
@@ -514,10 +549,10 @@ private final class GeneralSettingsPane: FlippedView {
         }
 
         let rows: [(String, String)] = [
-            ("到点心流正计时", "不强制打断，手动结束"),
-            ("移开鼠标保持展开", "等同菜单栏固定选项"),
-            ("悬停自动展开", "光标停在刘海自动打开"),
-            ("小屋大小", "")
+            (tr("到点心流正计时", "Extend focus time"), tr("不强制打断，手动结束", "Finish manually")),
+            (tr("移开鼠标保持展开", "Keep room open"), tr("等同菜单栏固定选项", "Same as the menu bar option")),
+            (tr("悬停自动展开", "Open on hover"), tr("光标停在刘海自动打开", "Hover over the notch")),
+            (tr("小屋大小", "Size"), "")
         ]
         for (idx, row) in rows.enumerated() {
             let box = preferenceRow(idx)

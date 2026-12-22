@@ -94,7 +94,7 @@ final class RemindersView: FlippedView {
         }
 
         previewButton.iconKind = .play
-        previewButton.titleText = "立即试播"
+        previewButton.titleText = tr("立即试播", "Preview")
         previewButton.font = .systemFont(ofSize: 10.5, weight: .semibold)
         previewButton.cornerRadius = 7
         previewButton.onClick = { [weak self] in
@@ -247,10 +247,10 @@ final class RemindersView: FlippedView {
             .font: NSFont.systemFont(ofSize: 12, weight: .bold),
             .foregroundColor: p.primaryText
         ]
-        ("事件提醒" as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
+        (tr("事件提醒", "Reminders") as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
 
         let activeCfg = manager.config(for: selectedKind)
-        let rightHead = selectedKind == .water ? "喝水间隔" : "运动间隔"
+        let rightHead = selectedKind == .water ? tr("喝水间隔", "Water interval") : tr("运动间隔", "Exercise interval")
         (rightHead as NSString).draw(at: CGPoint(x: r.minX + 2, y: r.minY + 1), withAttributes: titleAttrs)
 
         // Subtle note below cards on left
@@ -258,7 +258,7 @@ final class RemindersView: FlippedView {
             .font: NSFont.systemFont(ofSize: 9.5, weight: .regular),
             .foregroundColor: p.mutedText
         ]
-        ("到点后自动展开小屋并播放奶蛙动作" as NSString).draw(
+        (tr("到点后自动展开小屋并播放奶蛙动作", "Opens the room to remind you") as NSString).draw(
             at: CGPoint(x: l.minX + 2, y: l.maxY - 15),
             withAttributes: tipAttrs
         )
@@ -269,7 +269,7 @@ final class RemindersView: FlippedView {
         if activeCfg.isEnabled, let nextClock = manager.nextFireClockText(for: selectedKind) {
             statusText = "\(nextClock) · \(selectedKind.shortActionNote)"
         } else {
-            statusText = "拖动圆环或滚动调节，范围 1–240 分钟"
+            statusText = tr("拖动圆环或滚动调节，范围 1–240 分钟", "Drag or scroll · 1–240 min")
         }
         let statusAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9.8, weight: .regular),
@@ -426,20 +426,21 @@ private final class ReminderKindCard: FlippedView {
         let subColor: NSColor
         if config.isEnabled {
             if let rem = remainingText {
-                subText = "每 \(config.intervalMinutes)m · 剩 \(rem)"
+                subText = tr("每 \(config.intervalMinutes)m · 剩 \(rem)", "Every \(config.intervalMinutes)m · \(rem) left")
             } else {
-                subText = "已开启 · 每 \(config.intervalMinutes) 分钟"
+                subText = tr("已开启 · 每 \(config.intervalMinutes) 分钟", "On · Every \(config.intervalMinutes) min")
             }
             subColor = p.isDark ? accent : p.secondaryText
         } else {
-            subText = "未开启 · 设 \(config.intervalMinutes) 分钟"
+            subText = tr("未开启 · 设 \(config.intervalMinutes) 分钟", "Off · \(config.intervalMinutes) min")
             subColor = p.mutedText
         }
         let subAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 9.8, weight: .medium),
             .foregroundColor: subColor
         ]
-        (subText as NSString).draw(at: CGPoint(x: 46, y: bounds.midY + 1), withAttributes: subAttrs)
+        (subText as NSString).draw(in: CGRect(x: 46, y: bounds.midY + 1, width: max(0, bounds.width - 54), height: 15),
+                                   withAttributes: subAttrs)
     }
 
     private func drawKindGlyph(in rect: CGRect, color: NSColor) {
@@ -640,7 +641,7 @@ private final class ReminderIntervalDialView: FlippedView {
             .font: NSFont.systemFont(ofSize: 8.8, weight: .medium),
             .foregroundColor: p.mutedText
         ]
-        let sub = "点击直输" as NSString
+        let sub = tr("点击直输", "Click to type") as NSString
         let ss = sub.size(withAttributes: subAttrs)
         sub.draw(at: CGPoint(x: center.x - ss.width / 2, y: center.y + ns.height / 2 - 4), withAttributes: subAttrs)
     }

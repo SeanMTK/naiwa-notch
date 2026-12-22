@@ -10,10 +10,10 @@ struct AgendaPreferences: Codable, Equatable {
     var allDayEnabled = true
 
     static func interval(_ minutes: Int) -> String {
-        if minutes % 1440 == 0 { return "\(minutes / 1440) 天" }
-        if minutes % 60 == 0 { return "\(minutes / 60) 小时" }
-        if minutes > 60 { return "\(minutes / 60)小时\(minutes % 60)分" }
-        return "\(minutes) 分钟"
+        if minutes % 1440 == 0 { return tr("\(minutes / 1440) 天", "\(minutes / 1440) d") }
+        if minutes % 60 == 0 { return tr("\(minutes / 60) 小时", "\(minutes / 60) hr") }
+        if minutes > 60 { return tr("\(minutes / 60)小时\(minutes % 60)分", "\(minutes / 60) hr \(minutes % 60) min") }
+        return tr("\(minutes) 分钟", "\(minutes) min")
     }
 }
 
@@ -29,12 +29,12 @@ struct AgendaAlert: Equatable, Identifiable {
     var id: String { "\(occurrence)/\(lead)" }
     var isAllDay: Bool { todoID == nil && lead == 0 }
     var message: String {
-        if todoID != nil { return "「\(title)」做完了嘛？" }
+        if todoID != nil { return tr("「\(title)」做完了嘛？", "Finished “\(title)”?") }
         return title
     }
     var detail: String {
-        if todoID != nil { return "今日计划  ·  \(Self.clock(fireDate))" }
-        guard let eventStart, !isAllDay else { return "今天  ·  全天日程" }
+        if todoID != nil { return tr("今日计划  ·  \(Self.clock(fireDate))", "Task due · \(Self.clock(fireDate))") }
+        guard let eventStart, !isAllDay else { return tr("今天  ·  全天日程", "Today · All-day event") }
         let date = Calendar.current.dateComponents([.month, .day], from: eventStart)
         return "\(date.month!)/\(date.day!)  \(Self.clock(eventStart))"
     }

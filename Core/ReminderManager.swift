@@ -7,15 +7,15 @@ enum ReminderKind: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .water: "喝水提醒"
-        case .exercise: "运动提醒"
+        case .water: tr("喝水提醒", "Water")
+        case .exercise: tr("运动提醒", "Exercise")
         }
     }
 
     var shortActionNote: String {
         switch self {
-        case .water: "到点展开小屋 · 奶蛙去喝水"
-        case .exercise: "到点展开小屋 · 奶蛙举哑铃做飞鸟"
+        case .water: tr("到点展开小屋 · 奶蛙去喝水", "Naifrog opens the room and takes a sip")
+        case .exercise: tr("到点展开小屋 · 奶蛙举哑铃做飞鸟", "Naifrog opens the room and does lateral raises")
         }
     }
 
@@ -98,12 +98,12 @@ final class ReminderManager {
     }
 
     func nextFireClockText(for kind: ReminderKind) -> String? {
-        if sleeping { return "奶蛙睡觉中 · 起床后重新计时" }
+        if sleeping { return tr("奶蛙睡觉中 · 起床后重新计时", "Asleep · Timer restarts on waking") }
         guard let rem = remainingSeconds(for: kind) else { return nil }
         let fireDate = Date().addingTimeInterval(rem)
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
-        return "下次提醒 \(fmt.string(from: fireDate))"
+        return tr("下次提醒 \(fmt.string(from: fireDate))", "Next alert at \(fmt.string(from: fireDate))")
     }
 
     func setEnabled(_ enabled: Bool, for kind: ReminderKind) {

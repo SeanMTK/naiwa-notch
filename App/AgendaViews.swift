@@ -20,7 +20,7 @@ final class AgendaTimePicker: FlippedView {
         for (i, step) in [-60, 60, -1, 1].enumerated() {
             let x = [11, 78, 119, 186][i]
             let button = makeButton(step > 0 ? "+" : "−", x: CGFloat(x), y: 40, width: 23)
-            button.setAccessibilityLabel(["减少一小时", "增加一小时", "减少一分钟", "增加一分钟"][i])
+            button.setAccessibilityLabel([tr("减少一小时", "Decrease hour"), tr("增加一小时", "Increase hour"), tr("减少一分钟", "Decrease minute"), tr("增加一分钟", "Increase minute")][i])
             button.onClick = { [weak self] in
                 guard let self else { return }
                 if abs(step) == 60 {
@@ -33,14 +33,14 @@ final class AgendaTimePicker: FlippedView {
             }
         }
         for (i, step) in [15, 30, 60].enumerated() {
-            let button = makeButton(["+15 分", "+30 分", "+1 小时"][i], x: 11 + CGFloat(i) * 68, y: 76, width: 62)
+            let button = makeButton([tr("+15 分", "+15 min"), tr("+30 分", "+30 min"), tr("+1 小时", "+1 hr")][i], x: 11 + CGFloat(i) * 68, y: 76, width: 62)
             button.onClick = { [weak self] in
                 let target = Date().addingTimeInterval(Double(step) * 60)
                 self?.onChoose?(Calendar.current.dateInterval(of: .minute, for: target)?.start ?? target)
             }
         }
-        makeButton("清除时间", x: 11, y: 117, width: 82).onClick = { [weak self] in self?.onChoose?(nil) }
-        makeButton("确定", x: 101, y: 117, width: 108, primary: true).onClick = { [weak self] in
+        makeButton(tr("清除时间", "Clear time"), x: 11, y: 117, width: 82).onClick = { [weak self] in self?.onChoose?(nil) }
+        makeButton(tr("确定", "Done"), x: 101, y: 117, width: 108, primary: true).onClick = { [weak self] in
             guard let self else { return }
             let cal = Calendar.current
             guard let date = cal.date(bySettingHour: self.minutes / 60, minute: self.minutes % 60, second: 0,
@@ -71,7 +71,7 @@ final class AgendaTimePicker: FlippedView {
         let frame = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
         frame.lineWidth = 2
         frame.stroke()
-        drawPanelLabel(invalid ? "请选择今天尚未到达的时间" : "今天 · 计划完成时间",
+        drawPanelLabel(invalid ? tr("请选择今天尚未到达的时间", "Choose a later time today") : tr("今天 · 计划完成时间", "Today · Task due time"),
               in: CGRect(x: 12, y: 11, width: 198, height: 18), color: invalid ? p.dangerText : p.primaryText, weight: .bold)
         for (x, text) in [(34, String(format: "%02d", minutes / 60)), (143, String(format: "%02d", minutes % 60))] {
             drawPanelLabel(text, in: CGRect(x: x, y: 38, width: 43, height: 27), color: p.primaryText, size: 21, weight: .bold, center: true)
@@ -123,25 +123,25 @@ final class AgendaBubble: FlippedView {
         }
         if rescheduling {
             for (i, step) in [15, 30, 60].enumerated() {
-                add(["+15分", "+30分", "+1小时"][i], x: 8 + CGFloat(i) * 46, width: 42) { [weak self] in
+                add([tr("+15分", "+15 min"), tr("+30分", "+30 min"), tr("+1小时", "+1 hr")][i], x: 8 + CGFloat(i) * 46, width: 42) { [weak self] in
                     self?.onAction?(.postpone(step))
                 }
             }
-            add("自定义", x: 146, width: 45) { [weak self] in self?.onAction?(.customize) }
-            add("取消提醒", x: 195, width: 58) { [weak self] in self?.onAction?(.cancel) }
+            add(tr("自定义", "Custom"), x: 146, width: 45) { [weak self] in self?.onAction?(.customize) }
+            add(tr("取消提醒", "Clear alert"), x: 195, width: 58) { [weak self] in self?.onAction?(.cancel) }
         } else if alert.todoID != nil {
             add("✓", x: 178, width: 36, primary: true) { [weak self] in self?.onAction?(.confirm) }
-            actions.last?.setAccessibilityLabel("完成待办")
+            actions.last?.setAccessibilityLabel(tr("完成待办", "Complete task"))
             add("✕", x: 219, width: 34) { [weak self] in
                 self?.rescheduling = true
                 self?.rebuild()
             }
-            actions.last?.setAccessibilityLabel("调整或取消提醒")
+            actions.last?.setAccessibilityLabel(tr("调整或取消提醒", "Edit or clear the alert"))
         } else {
             if alert.canSkip {
-                add("跳过后续", x: 130, width: 61) { [weak self] in self?.onAction?(.skip) }
+                add(tr("跳过后续", "Skip next alerts"), x: 130, width: 61) { [weak self] in self?.onAction?(.skip) }
             }
-            add("知道了 ✓", x: 195, width: 58, primary: true) { [weak self] in self?.onAction?(.confirm) }
+            add(tr("知道了 ✓", "Got it ✓"), x: 195, width: 58, primary: true) { [weak self] in self?.onAction?(.confirm) }
         }
         needsDisplay = true
     }
@@ -165,7 +165,7 @@ final class AgendaBubble: FlippedView {
         tail.lineWidth = 1.8
         tail.lineJoinStyle = .round
         tail.stroke()
-        let text = rescheduling ? "稍后再问「\(alert.title)」" : alert.message
+        let text = rescheduling ? tr("稍后再问「\(alert.title)」", "Remind me about “\(alert.title)” later") : alert.message
         drawPanelLabel(text, in: CGRect(x: 11, y: 9, width: position.isEmpty ? 239 : 199, height: 19),
               color: p.primaryText, size: 12, weight: .bold)
         if !position.isEmpty {
@@ -179,7 +179,7 @@ final class AgendaBubble: FlippedView {
             if alert.lead > 0 {
                 drawPanelLabel(alert.detail, in: CGRect(x: 11, y: 29, width: width, height: 14),
                       color: p.primaryText, size: 10, weight: .semibold)
-                drawPanelLabel("提前" + AgendaPreferences.interval(alert.lead),
+                drawPanelLabel(tr("提前", "Before") + AgendaPreferences.interval(alert.lead),
                       in: CGRect(x: 11, y: 43, width: width, height: 14), color: p.secondaryText, size: 9)
             } else {
                 drawPanelLabel(alert.detail, in: CGRect(x: 11, y: 37, width: width, height: 16), color: p.secondaryText, size: 10)
@@ -247,7 +247,7 @@ final class AgendaSettingsView: FlippedView {
             addSubview(step)
             steps.append(step)
         }
-        for (index, text) in ["−1 天", "−1 时", "−1 分", "+1 天", "+1 时", "+1 分", "取消", "确定"].enumerated() {
+        for (index, text) in [tr("−1 天", "−1 day"), tr("−1 时", "−1 hr"), tr("−1 分", "−1 min"), tr("+1 天", "+1 day"), tr("+1 时", "+1 hr"), tr("+1 分", "+1 min"), tr("取消", "Cancel"), tr("确定", "Done")].enumerated() {
             let button = StyledPillButton()
             button.titleText = text
             button.onClick = { [weak self] in
@@ -332,24 +332,24 @@ final class AgendaSettingsView: FlippedView {
                 let clipped = cal.title.count > 8 ? String(cal.title.prefix(8)) + "…" : cal.title
                 defaultCalendarButton.titleText = "\(clipped)\(suffix)"
                 defaultCalendarButton.dotColor = cal.color
-                defaultCalendarButton.toolTip = "默认写入日历：\(cal.title)"
+                defaultCalendarButton.toolTip = tr("默认写入日历：\(cal.title)", "Save to \(cal.title)")
             } else {
-                defaultCalendarButton.titleText = "无可用日历"
+                defaultCalendarButton.titleText = tr("无可用日历", "No calendars")
                 defaultCalendarButton.dotColor = nil
                 defaultCalendarButton.toolTip = nil
             }
         case .notDetermined:
-            defaultCalendarButton.titleText = "授权连接"
+            defaultCalendarButton.titleText = tr("授权连接", "Allow access")
             defaultCalendarButton.dotColor = nil
             defaultCalendarButton.toolTip = nil
         case .denied:
-            defaultCalendarButton.titleText = "前往开启"
+            defaultCalendarButton.titleText = tr("前往开启", "Open Settings")
             defaultCalendarButton.dotColor = nil
             defaultCalendarButton.toolTip = nil
         }
 
         permission.style(theme, primary: true)
-        permission.titleText = auth == .denied ? "前往系统设置" : "授权连接日历"
+        permission.titleText = auth == .denied ? tr("前往系统设置", "Open System Settings") : tr("授权连接日历", "Allow Calendar access")
         permission.isHidden = auth == .authorized
         list.isHidden = calendars.isEmpty
         for (i, toggle) in switches.enumerated() {
@@ -375,7 +375,7 @@ final class AgendaSettingsView: FlippedView {
             button.style(theme, size: 9.8)
             if selected { button.bgColor = p.focusAccentSoft }
             button.titleText = (selected ? "✓ " : "□ ") + String(option.title.prefix(11)) + (option.title.count > 11 ? "…" : "")
-            button.setAccessibilityLabel(option.title + (selected ? "，已参与提醒" : "，未参与提醒"))
+            button.setAccessibilityLabel(option.title + (selected ? tr("，已参与提醒", ", alerts enabled") : tr("，未参与提醒", ", alerts disabled")))
         }
         needsLayout = true
         needsDisplay = true
@@ -431,23 +431,23 @@ final class AgendaSettingsView: FlippedView {
         (p.isDark ? p.divider : p.border).setFill()
         CGRect(x: split, y: 10, width: p.isDark ? 1 : 2, height: max(0, bounds.height - 20)).fill()
 
-        drawPanelLabel("日程提醒", in: CGRect(x: padX + 1, y: 10, width: max(40, leftMaxX - padX), height: 18),
+        drawPanelLabel(tr("日程提醒", "Calendar alerts"), in: CGRect(x: padX + 1, y: 10, width: max(40, leftMaxX - padX), height: 18),
                        color: p.primaryText, size: 11.5, weight: .bold)
 
         // Right column top: Default write calendar + separator + monitored calendar groups
-        drawPanelLabel("默认写入", in: CGRect(x: rightX, y: 12, width: 54, height: 16),
+        drawPanelLabel(tr("默认写入", "Save to"), in: CGRect(x: rightX, y: 12, width: 54, height: 16),
                        color: p.secondaryText, size: 10.5, weight: .semibold)
         p.divider.setFill()
         CGRect(x: rightX, y: 36, width: rightW, height: 1).fill()
-        drawPanelLabel("参与提醒的日历", in: CGRect(x: rightX, y: 41, width: rightW, height: 16),
+        drawPanelLabel(tr("参与提醒的日历", "Calendars with alerts"), in: CGRect(x: rightX, y: 41, width: rightW, height: 16),
                        color: p.primaryText, size: 10.8, weight: .bold)
 
         if editing != nil {
-            drawPanelLabel("提前 " + AgendaPreferences.interval(draft),
+            drawPanelLabel(tr("提前 ", "Before ") + AgendaPreferences.interval(draft),
                            in: CGRect(x: padX, y: 38, width: max(40, leftMaxX - padX), height: 22),
                            color: p.primaryText, size: 13.5, weight: .bold, center: true)
         } else {
-            for (i, text) in ["第一段", "第二段", "第三段", "全天 · 首次开电脑"].enumerated() {
+            for (i, text) in [tr("第一段", "First"), tr("第二段", "Second"), tr("第三段", "Third"), tr("全天 · 首次开电脑", "All-day · First use")].enumerated() {
                 let y = 34 + rowHeight * CGFloat(i)
                 p.divider.setFill()
                 CGRect(x: padX, y: y, width: max(1, leftMaxX - padX), height: 1).fill()
@@ -457,9 +457,9 @@ final class AgendaSettingsView: FlippedView {
             }
         }
         if calendars.isEmpty && auth == .authorized {
-            drawPanelLabel("暂无可参与提醒的日历", in: list.frame, color: p.mutedText, size: 10)
+            drawPanelLabel(tr("暂无可参与提醒的日历", "No eligible calendars"), in: list.frame, color: p.mutedText, size: 10)
         }
-        drawPanelLabel("只提醒可写日历中的自建日程", in: CGRect(x: rightX, y: bounds.height - 19, width: rightW, height: 14),
+        drawPanelLabel(tr("只提醒可写日历中的自建日程", "Alerts for your events in writable calendars"), in: CGRect(x: rightX, y: bounds.height - 19, width: rightW, height: 14),
                        color: p.mutedText, size: 9.2)
     }
 }

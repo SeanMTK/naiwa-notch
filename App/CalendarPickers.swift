@@ -107,7 +107,7 @@ final class DateCalendarPickerView: FlippedView {
         prevMonthBtn.onClick = { [weak self] in self?.shiftMonth(-1) }
         nextMonthBtn.onClick = { [weak self] in self?.shiftMonth(1) }
 
-        todayBtn.titleText = "今天"
+        todayBtn.titleText = tr("今天", "Today")
         todayBtn.font = .systemFont(ofSize: 9.8, weight: .semibold)
         todayBtn.cornerRadius = 6
         todayBtn.bgColor = p.todoAccentSoft
@@ -210,11 +210,13 @@ final class DateCalendarPickerView: FlippedView {
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold),
             .foregroundColor: p.primaryText
         ]
-        let yearStr = "\(displayYear)年" as NSString
+        let yearStr = tr("\(displayYear)年", "\(displayYear)") as NSString
         let ys = yearStr.size(withAttributes: headAttrs)
         yearStr.draw(at: CGPoint(x: 34 + (48 - ys.width) / 2, y: 15.5), withAttributes: headAttrs)
 
-        let monthStr = "\(displayMonth)月" as NSString
+        let monthFormatter = DateFormatter()
+        monthFormatter.locale = AppLanguage.current.locale
+        let monthStr = tr("\(displayMonth)月", monthFormatter.shortMonthSymbols[displayMonth - 1]) as NSString
         let ms = monthStr.size(withAttributes: headAttrs)
         monthStr.draw(at: CGPoint(x: 134 + (34 - ms.width) / 2, y: 15.5), withAttributes: headAttrs)
 
@@ -227,7 +229,7 @@ final class DateCalendarPickerView: FlippedView {
             .font: NSFont.systemFont(ofSize: 9.8, weight: .semibold),
             .foregroundColor: p.mutedText
         ]
-        let names = ["一", "二", "三", "四", "五", "六", "日"]
+        let names = [tr("一", "Mon"), tr("二", "Tue"), tr("三", "Wed"), tr("四", "Thu"), tr("五", "Fri"), tr("六", "Sat"), tr("日", "Sun")]
         for (i, n) in names.enumerated() {
             let s = (n as NSString).size(withAttributes: wkAttrs)
             let x = 14 + CGFloat(i) * 31 + (30 - s.width) / 2
@@ -376,7 +378,7 @@ final class TimeRangePickerView: FlippedView {
             addSubview(btn)
         }
 
-        doneButton.titleText = "确定"
+        doneButton.titleText = tr("确定", "Done")
         doneButton.font = .systemFont(ofSize: 10.5, weight: .bold)
         doneButton.cornerRadius = 7
         doneButton.bgColor = p.todoAccent
@@ -471,8 +473,8 @@ final class TimeRangePickerView: FlippedView {
             .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
             .foregroundColor: p.secondaryText
         ]
-        ("开始时间" as NSString).draw(at: CGPoint(x: 42, y: 11), withAttributes: titleAttrs)
-        ("结束时间" as NSString).draw(at: CGPoint(x: 170, y: 11), withAttributes: titleAttrs)
+        (tr("开始时间", "Start") as NSString).draw(at: CGPoint(x: 42, y: 11), withAttributes: titleAttrs)
+        (tr("结束时间", "End") as NSString).draw(at: CGPoint(x: 170, y: 11), withAttributes: titleAttrs)
 
         let numAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 17, weight: .bold),
@@ -511,9 +513,9 @@ final class TimeRangePickerView: FlippedView {
         let h = dur / 60
         let m = dur % 60
         let summary: String
-        if h > 0 && m > 0 { summary = "时长：\(h) 小时 \(m) 分" }
-        else if h > 0 { summary = "时长：\(h) 小时" }
-        else { summary = "时长：\(m) 分钟" }
+        if h > 0 && m > 0 { summary = tr("时长：\(h) 小时 \(m) 分", "Duration: \(h) hr \(m) min") }
+        else if h > 0 { summary = tr("时长：\(h) 小时", "Duration: \(h) hr") }
+        else { summary = tr("时长：\(m) 分钟", "Duration: \(m) min") }
         let sumAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10.2, weight: .medium),
             .foregroundColor: p.secondaryText

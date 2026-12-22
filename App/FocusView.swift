@@ -165,13 +165,13 @@ final class FocusView: FlippedView {
         if state.isActive {
             bindTodoButton.isEnabled = false
             if let boundTitle = timer.linkedTodoTitle {
-                bindTodoButton.titleText = "目标：\(boundTitle)"
+                bindTodoButton.titleText = tr("目标：\(boundTitle)", "Task: \(boundTitle)")
                 bindTodoButton.bgColor = p.focusAccentSoft
                 bindTodoButton.borderColor = p.focusAccentBorder
                 bindTodoButton.textColor = p.primaryText
                 bindTodoButton.dotColor = p.focusAccent
             } else {
-                bindTodoButton.titleText = timer.isShortBreak ? "短休中 · 不计入专注时长" : state.isOvertime ? "心流正计时中，随时手动结束" : "专注进行中 · 保持沉浸"
+                bindTodoButton.titleText = timer.isShortBreak ? tr("短休中 · 不计入专注时长", "On a break · Focus time paused") : state.isOvertime ? tr("心流正计时中，随时手动结束", "Flow time · Finish when ready") : tr("专注进行中 · 保持沉浸", "Focus session in progress")
                 bindTodoButton.bgColor = p.cardBG
                 bindTodoButton.borderColor = p.border
                 bindTodoButton.textColor = p.secondaryText
@@ -181,7 +181,7 @@ final class FocusView: FlippedView {
             bindTodoButton.isEnabled = true
             let pending = todoStore.pendingItems
             if let id = timer.linkedTodoID, let item = pending.first(where: { $0.id == id }) {
-                bindTodoButton.titleText = "关联：\(item.title)  ▾"
+                bindTodoButton.titleText = tr("关联：\(item.title)  ▾", "Task: \(item.title) ▾")
                 bindTodoButton.bgColor = p.focusAccentSoft
                 bindTodoButton.borderColor = p.focusAccentBorder
                 bindTodoButton.textColor = p.primaryText
@@ -191,7 +191,7 @@ final class FocusView: FlippedView {
                     timer.linkedTodoID = nil
                     timer.linkedTodoTitle = nil
                 }
-                bindTodoButton.titleText = pending.isEmpty ? "暂无今日计划可关联（去待办添加）" : "◎ 关联一条今日计划（点击切换）"
+                bindTodoButton.titleText = pending.isEmpty ? tr("暂无今日计划可关联（去待办添加）", "Add a task to link it here") : tr("◎ 关联一条今日计划（点击切换）", "◎ Link a task")
                 bindTodoButton.bgColor = p.inputBG
                 bindTodoButton.borderColor = p.border
                 bindTodoButton.textColor = p.secondaryText
@@ -203,7 +203,7 @@ final class FocusView: FlippedView {
         switch state {
         case .idle:
             primaryButton.iconKind = .play
-            primaryButton.titleText = "开始专注"
+            primaryButton.titleText = tr("开始专注", "Start Focus")
             primaryButton.bgColor = p.focusAccent
             primaryButton.hoverBGColor = p.focusAccentDeep
             primaryButton.borderColor = p.focusAccentDeep
@@ -212,7 +212,7 @@ final class FocusView: FlippedView {
 
         case .running, .paused:
             primaryButton.iconKind = state == .running ? .pause : .play
-            primaryButton.titleText = state == .running ? "暂停" : "继续"
+            primaryButton.titleText = state == .running ? tr("暂停", "Pause") : tr("继续", "Resume")
             primaryButton.bgColor = p.focusAccentSoft
             primaryButton.hoverBGColor = nil
             primaryButton.borderColor = p.focusAccentBorder
@@ -220,14 +220,14 @@ final class FocusView: FlippedView {
 
             secondaryButton.isHidden = false
             secondaryButton.iconKind = .none
-            secondaryButton.titleText = confirmCancelPending ? "确认放弃?" : "结束 / 放弃"
+            secondaryButton.titleText = confirmCancelPending ? tr("确认放弃?", "Discard session?") : tr("结束 / 放弃", "End session")
             secondaryButton.bgColor = confirmCancelPending ? p.dangerText.withAlphaComponent(0.16) : p.cardBG
             secondaryButton.borderColor = confirmCancelPending ? p.dangerText.withAlphaComponent(0.6) : p.border
             secondaryButton.textColor = confirmCancelPending ? p.dangerText : p.secondaryText
 
         case .overtimeRunning, .overtimePaused:
             primaryButton.iconKind = .none
-            primaryButton.titleText = "✓ 完成本轮"
+            primaryButton.titleText = tr("✓ 完成本轮", "✓ Finish Session")
             primaryButton.bgColor = p.focusAccent
             primaryButton.hoverBGColor = p.focusAccentDeep
             primaryButton.borderColor = p.focusAccentDeep
@@ -235,7 +235,7 @@ final class FocusView: FlippedView {
 
             secondaryButton.isHidden = false
             secondaryButton.iconKind = state == .overtimeRunning ? .pause : .play
-            secondaryButton.titleText = state == .overtimeRunning ? "暂停" : "继续"
+            secondaryButton.titleText = state == .overtimeRunning ? tr("暂停", "Pause") : tr("继续", "Resume")
             secondaryButton.bgColor = p.cardBG
             secondaryButton.borderColor = p.border
             secondaryButton.textColor = p.primaryText
@@ -243,10 +243,10 @@ final class FocusView: FlippedView {
         case .completed(_, let linkedID, _):
             if let linkedID, todoStore.pendingItems.contains(where: { $0.id == linkedID }) {
                 primaryButton.iconKind = .todo
-                primaryButton.titleText = "划掉关联待办"
+                primaryButton.titleText = tr("划掉关联待办", "Complete Linked Task")
             } else {
                 primaryButton.iconKind = .play
-                primaryButton.titleText = "再来一轮"
+                primaryButton.titleText = tr("再来一轮", "Start Again")
             }
             primaryButton.bgColor = p.focusAccent
             primaryButton.hoverBGColor = p.focusAccentDeep
@@ -255,7 +255,7 @@ final class FocusView: FlippedView {
 
             secondaryButton.isHidden = false
             secondaryButton.iconKind = .none
-            secondaryButton.titleText = "休息 5 分钟"
+            secondaryButton.titleText = tr("休息 5 分钟", "Take a 5-min Break")
             secondaryButton.bgColor = p.cardBG
             secondaryButton.borderColor = p.border
             secondaryButton.textColor = p.primaryText
@@ -361,14 +361,14 @@ final class FocusView: FlippedView {
         let footText: String
         switch timer.state {
         case .idle:
-            footText = "滚轮或拖拽圆环调时长"
+            footText = tr("滚轮或拖拽圆环调时长", "Scroll or drag to set time")
         case .running, .paused:
             let pct = Int(round(timer.remainingFraction * 100))
-            footText = "\(timer.estimatedFinishText) · 剩余 \(pct)%"
+            footText = tr("\(timer.estimatedFinishText) · 剩余 \(pct)%", "\(timer.estimatedFinishText) · \(pct)% left")
         case .overtimeRunning, .overtimePaused:
-            footText = "已达目标时长 · 正在心流正计时"
+            footText = tr("已达目标时长 · 正在心流正计时", "Goal reached · Flow time")
         case .completed(let dur, _, _):
-            footText = "本次完成 \(max(1, Int(round(dur / 60)))) 分钟"
+            footText = tr("本次完成 \(max(1, Int(round(dur / 60)))) 分钟", "\(max(1, Int(round(dur / 60)))) min focused")
         }
         let footAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10, weight: .regular),
@@ -393,7 +393,7 @@ final class FocusView: FlippedView {
                 .font: NSFont.systemFont(ofSize: 10.8, weight: .regular),
                 .foregroundColor: p.secondaryText
             ]
-            ("到点后进入心流正计时" as NSString).draw(at: CGPoint(x: rowRect.minX + 10, y: rowRect.minY + 8),
+            (tr("到点后进入心流正计时", "Continue after time is up") as NSString).draw(at: CGPoint(x: rowRect.minX + 10, y: rowRect.minY + 8),
                                                    withAttributes: labelAttrs)
         }
 
@@ -413,9 +413,9 @@ final class FocusView: FlippedView {
                 .foregroundColor: p.primaryText
             ]
             let mins = max(1, Int(round(dur / 60)))
-            ("✦ 专注完成！共 \(mins) 分钟" as NSString).draw(at: CGPoint(x: cardRect.minX + 11, y: cardRect.minY + 7),
+            (tr("✦ 专注完成！共 \(mins) 分钟", "✦ Focus complete · \(mins) min") as NSString).draw(at: CGPoint(x: cardRect.minX + 11, y: cardRect.minY + 7),
                                                        withAttributes: mainAttrs)
-            let sub = title.map { "关联待办：\($0)" } ?? "奶蛙已经在小屋里为你庆祝啦"
+            let sub = title.map { tr("关联待办：\($0)", "Linked task: \($0)") } ?? tr("奶蛙已经在小屋里为你庆祝啦", "Naifrog is celebrating in the room")
             drawPanelLabel(sub, in: CGRect(x: cardRect.minX + 11, y: cardRect.minY + 24,
                                            width: cardRect.width - 22, height: 18),
                            color: p.secondaryText, size: 10.5, weight: .regular)
@@ -423,24 +423,23 @@ final class FocusView: FlippedView {
 
         // Bottom frog & today's stats strip
         let footY = !p.isDark && timer.state == .idle ? primaryButton.frame.maxY + 10 : r.maxY - 19
-        if p.isDark {
-            frogImage.draw(in: CGRect(x: r.minX, y: footY, width: 15, height: 15), from: .zero,
-                           operation: .sourceOver, fraction: 1, respectFlipped: true,
-                           hints: [.interpolation: NSImageInterpolation.none])
-            let hookText = timer.state.isActive ? "刘海持续计时" : "完成后奶蛙庆祝"
-            let hookAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 10.2, weight: .regular),
-                .foregroundColor: p.secondaryText
-            ]
-            (hookText as NSString).draw(at: CGPoint(x: r.minX + 20, y: footY + 1), withAttributes: hookAttrs)
-        }
-
-        let statsText = "今日专注 \(timer.todayFocusMinutes) 分钟 · \(timer.todayCompletedSessions) 次"
+        let statsText = tr("今日专注 \(timer.todayFocusMinutes) 分钟 · \(timer.todayCompletedSessions) 次", "Today: \(timer.todayFocusMinutes)m · \(timer.todayCompletedSessions)×")
         let statsAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium),
             .foregroundColor: p.mutedText
         ]
         let statsSize = (statsText as NSString).size(withAttributes: statsAttrs)
+        if p.isDark {
+            frogImage.draw(in: CGRect(x: r.minX, y: footY, width: 15, height: 15), from: .zero,
+                           operation: .sourceOver, fraction: 1, respectFlipped: true,
+                           hints: [.interpolation: NSImageInterpolation.none])
+            let hookText = timer.state.isActive ? tr("刘海持续计时", "Notch timer") : tr("完成后奶蛙庆祝", "Frog celebrates")
+            let hookWidth = r.width - statsSize.width - 27
+            if hookWidth > 0 {
+                drawPanelLabel(hookText, in: CGRect(x: r.minX + 20, y: footY + 1, width: hookWidth, height: 16),
+                               color: p.secondaryText, size: 10.2, weight: .regular)
+            }
+        }
         (statsText as NSString).draw(at: CGPoint(x: r.maxX - statsSize.width, y: footY + 1), withAttributes: statsAttrs)
     }
 
@@ -741,22 +740,22 @@ private final class FocusDialView: FlippedView {
         let subColor: NSColor
         switch state {
         case .idle:
-            subText = "点击数字直输"
+            subText = tr("点击数字直输", "Click to type")
             subColor = p.mutedText
         case .running:
-            subText = isShortBreak ? "● 短休中" : "● 专注中"
+            subText = isShortBreak ? tr("● 短休中", "● On a break") : tr("● 专注中", "● Focusing")
             subColor = p.isDark ? p.focusAccent : p.primaryText
         case .paused:
-            subText = "已暂停"
+            subText = tr("已暂停", "Paused")
             subColor = p.secondaryText
         case .overtimeRunning:
-            subText = "● 心流超时"
+            subText = tr("● 心流超时", "● Flow time")
             subColor = p.isDark ? p.todoAccent : p.primaryText
         case .overtimePaused:
-            subText = "心流已暂停"
+            subText = tr("心流已暂停", "Flow paused")
             subColor = p.secondaryText
         case .completed:
-            subText = "✦ 已完成"
+            subText = tr("✦ 已完成", "✦ Done")
             subColor = p.isDark ? p.focusAccent : p.primaryText
         }
         let subAttrs: [NSAttributedString.Key: Any] = [

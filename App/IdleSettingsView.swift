@@ -23,7 +23,7 @@ final class IdleSettingsView: FlippedView {
                 self.prefs[keyPath:self.keys[i]] = value
                 self.commit()
             }
-            toggle.setAccessibilityLabel(["久置提醒","键盘输入重置计时","睡眠时段免打扰","敲玻璃静音","奶蛙自动作息"][i])
+            toggle.setAccessibilityLabel([tr("久置提醒", "Idle alert"),tr("键盘输入重置计时", "Typing resets timer"),tr("睡眠时段免打扰", "Quiet hours"),tr("敲玻璃静音", "Mute knocks"),tr("奶蛙自动作息", "Auto bedtime")][i])
             addSubview(toggle)
         }
         for (i, button) in buttons.enumerated() {
@@ -36,7 +36,7 @@ final class IdleSettingsView: FlippedView {
             addSubview(button)
         }
         for (i, field) in fields.enumerated() {
-            field.setAccessibilityLabel(["静止分钟数","免打扰开始时间","免打扰结束时间"][i])
+            field.setAccessibilityLabel([tr("静止分钟数", "Idle minutes"),tr("免打扰开始时间", "Quiet hours start"),tr("免打扰结束时间", "Quiet hours end")][i])
             field.alignment = .center
             field.font = .monospacedDigitSystemFont(ofSize:13, weight:.bold)
             field.onRequestFocus = { [weak self] in self?.requestFocus?() }
@@ -48,8 +48,8 @@ final class IdleSettingsView: FlippedView {
             field.onCancelEdit = { [weak self] in self?.restoreFields() }
             addSubview(field)
         }
-        preview.titleText = "试播一次"
-        preview.setAccessibilityLabel("试播一次久置提醒")
+        preview.titleText = tr("试播一次", "Preview")
+        preview.setAccessibilityLabel(tr("试播一次久置提醒", "Preview the idle alert"))
         preview.onClick = { [weak self] in
             guard let self else { return }
             self.window?.makeFirstResponder(nil)
@@ -155,17 +155,17 @@ final class IdleSettingsView: FlippedView {
             border.stroke()
         }
         func label(_ text:String, _ x:CGFloat, _ y:CGFloat, _ size:CGFloat = 12, _ subtle:Bool = false) {
-            drawPanelLabel(text, in:CGRect(x:x,y:top+y,width:x == 14 && y > 125 ? bounds.width-104 : mid-25,height:19),
+            drawPanelLabel(text, in:CGRect(x:x,y:top+y,width:x == 14 && y > 125 ? bounds.width-104 : (x == mid+14 && y < 80 ? mid-62 : mid-25),height:19),
                            color:subtle ? p.secondaryText : p.primaryText, size:size, weight:subtle ? .medium : .bold)
         }
-        label("久置提醒",14,0,14)
-        label("鼠标静止多久后提醒（分钟）",14,29,10.5,true)
-        label("键盘输入重置计时",mid+14,1)
-        label("敲玻璃静音",mid+14,22)
-        label("久置免打扰",mid+14,43)
-        label("奶蛙自动作息",mid+14,65)
+        label(tr("久置提醒", "Idle alert"),14,0,14)
+        label(tr("鼠标静止多久后提醒（分钟）", "Idle timeout (min)"),14,29,10.5,true)
+        label(tr("键盘输入重置计时", "Typing resets timer"),mid+14,1)
+        label(tr("敲玻璃静音", "Mute knocks"),mid+14,22)
+        label(tr("久置免打扰", "Quiet hours"),mid+14,43)
+        label(tr("奶蛙自动作息", "Auto bedtime"),mid+14,65)
         label("–",1.5*mid-4,93)
-        label(previewBlocked ? "奶蛙正在忙，稍后再试播吧。" : "自动作息与久置免打扰共用右侧时段。",14,132,10.5,!previewBlocked)
-        label("点床可提前叫醒。久置演出按 Esc 退出。",14,149,10.5,true)
+        label(previewBlocked ? tr("奶蛙正在忙，稍后再试播吧。", "Naifrog is busy. Try again shortly.") : tr("自动作息与久置免打扰共用右侧时段。", "Bedtime and quiet hours share this schedule."),14,132,10.5,!previewBlocked)
+        label(tr("点床可提前叫醒。久置演出按 Esc 退出。", "Click the bed to wake Naifrog. Press Esc to dismiss idle alerts."),14,149,10.5,true)
     }
 }

@@ -23,20 +23,20 @@ cd naiwa-notch
 open build/奶蛙.app
 ```
 
-Hover over the frog at the top of your screen to open the room. Use the gear or the frog icon in the macOS menu bar to open settings. The Chinese labels below match the current app interface.
+Hover over the frog at the top of your screen to open the room. Use the gear or the frog icon in the macOS menu bar to open settings. To switch the interface to English, choose **English** under **设置 → 通用与外观 → 语言** (**Settings → General → Language**) and restart Naifrog. Your language preference is saved. macOS permission prompts use the system language.
 
 | Try | Where to find it |
 | --- | --- |
 | Water and exercise breaks | Click the water cooler or dumbbell rack. Use the bell tab to schedule reminders. |
-| Focus and celebration | Click the desk to start a timer. Select **试播专注庆祝** in the menu bar to preview the celebration. |
-| Idle reminder | Open **陪伴与作息** in Settings and click **试播一次** to see the frog tap the screen. |
-| The dark room | In **通用与外观**, select **深色刘海**. |
+| Focus and celebration | Click the desk to start a timer. Select **Preview Focus Celebration** in the menu bar to preview the celebration. |
+| Idle reminder | Open **Routine** in Settings and click **Preview** to see the frog tap the screen. |
+| The dark room | In **General**, select **Dark Milano**. |
 | Tasks and calendar | Open the to-do tab. Grant Calendar access if you want to use system events. |
 | Music and weather | Click the music note for playback controls. Select a city in Settings, then click the room's window for the forecast. |
 
 ## A room with routines
 
-- **Three room sizes and two themes.** Choose compact, standard, or wide. The dark Milano room uses walnut, leather, stone, and brass, with an animated city view. Select **小屋同色** to return to the light wood room.
+- **Three room sizes and two themes.** Choose compact, standard, or wide. The dark Milano room uses walnut, leather, stone, and brass, with an animated city view. Select **Light Wood** to return to the light wood room.
 - **Water and exercise reminders.** Set each interval from 1 to 240 minutes. After a scheduled animation, the frog looks back and asks whether you took a break. Click the confirmation bubble to start the next interval.
 - **Sleep schedule.** Optional automatic bedtime starts with a 22:00–08:00 window. Water and exercise reminders pause during sleep. A due task, calendar event, or focus celebration can temporarily wake the frog. Click it in bed to keep it awake until the next bedtime.
 - **Idle reminder.** This optional reminder runs independently of the focus timer. Set an idle threshold from 1 to 1,440 minutes. When it fires, the frog leaves its room and knocks twice. Click the frog, move the pointer for about half a second, or press Esc to send it back. Settings include a quiet period, full-screen protection, and a mute switch for the knocks. Idle detection uses the time since input and does not record what you type.

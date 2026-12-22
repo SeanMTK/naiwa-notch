@@ -8,8 +8,8 @@ enum MusicPlayer: String, CaseIterable {
     var name: String {
         switch self {
         case .apple: return "Apple Music"
-        case .netease: return "网易云音乐"
-        case .qq: return "QQ 音乐"
+        case .netease: return tr("网易云音乐", "NetEase Music")
+        case .qq: return tr("QQ 音乐", "QQ Music")
         }
     }
 
@@ -529,8 +529,8 @@ final class MusicController: NSObject {
         hintTimer = nil
         var hint = message
         if current == nil && hint == nil {
-            if denied { hint = "请在「隐私与安全性 → 自动化」允许奶蛙控制音乐" }
-            else if remoteFailed { hint = "暂时无法读取系统播放信息，请重新打开音乐页" }
+            if denied { hint = tr("请在「隐私与安全性 → 自动化」允许奶蛙控制音乐", "Allow Naifrog to control Music in Privacy & Security → Automation") }
+            else if remoteFailed { hint = tr("暂时无法读取系统播放信息，请重新打开音乐页", "Can't read playback. Reopen Music Controls.") }
         }
         onChange?(current, hint)
         if autoClear && hint != nil {
@@ -565,7 +565,7 @@ final class MusicController: NSObject {
                 case .failure(let error):
                     self.appleTrack = nil
                     self.denied = error as? MusicError == .denied
-                    self.publish(self.denied ? nil : "暂时无法读取 Apple Music")
+                    self.publish(self.denied ? nil : tr("暂时无法读取 Apple Music", "Can't read Apple Music right now"))
                 }
                 if self.readAgain { self.readAgain = false; self.readApple() }
                 if self.timer?.isValid != true && !self.denied && self.appleTrack != nil {
@@ -602,7 +602,7 @@ final class MusicController: NSObject {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.running else { return }
                     if case .failure = result {
-                        self.publish("操作未成功，已同步播放器状态", autoClear: true)
+                        self.publish(tr("操作未成功，已同步播放器状态", "Action failed. Playback status refreshed."), autoClear: true)
                     }
                     self.readApple()
                 }
@@ -615,7 +615,7 @@ final class MusicController: NSObject {
                     self.optimisticUntil = .distantPast
                     self.optimisticAction = nil
                     if let fresh { self.remoteTrack = self.mergeRemote(fresh) }
-                    self.publish("操作未响应，已同步播放器状态", autoClear: true)
+                    self.publish(tr("操作未响应，已同步播放器状态", "No response. Playback status refreshed."), autoClear: true)
                 }
                 return
             }
@@ -640,7 +640,7 @@ final class MusicController: NSObject {
 
     func open(_ player: MusicPlayer) {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.rawValue)
-        else { publish("未安装\(player.name)"); return }
+        else { publish(tr("未安装\(player.name)", "\(player.name) isn't installed")); return }
         if player == .apple {
             requestedApple = true
             denied = false
@@ -648,7 +648,7 @@ final class MusicController: NSObject {
         }
         NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
             guard error != nil else { return }
-            DispatchQueue.main.async { self?.publish("无法打开\(player.name)") }
+            DispatchQueue.main.async { self?.publish(tr("无法打开\(player.name)", "Couldn't open \(player.name)")) }
         }
     }
 }

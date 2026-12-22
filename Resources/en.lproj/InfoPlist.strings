@@ -1,0 +1,5 @@
+"CFBundleName" = "Naifrog";
+"CFBundleDisplayName" = "Naifrog";
+"NSAppleEventsUsageDescription" = "Naifrog reads your current track and artwork from Music and controls playback when you use its music controls.";
+"NSCalendarsUsageDescription" = "Naifrog uses Mac Calendar to show upcoming events and add events you create in the app.";
+"NSCalendarsFullAccessUsageDescription" = "Naifrog reads upcoming Mac Calendar events and saves events you create in the app.";

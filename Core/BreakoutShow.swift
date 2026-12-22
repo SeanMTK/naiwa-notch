@@ -128,7 +128,7 @@ struct BreakoutShow {
         let stride = .pi * (4 * walkOut + 7 * approach)
 
         let alpha = breakoutRamp(2.02, 2.25, clock) - breakoutRamp(3.83, 4.13, clock)
-        let text = Int(max(0, t - 3) / Self.period).isMultiple(of: 2) ? "抓到你玩手机了！" : "电脑都要凉啦"
+        let text = Int(max(0, t - 3) / Self.period).isMultiple(of: 2) ? tr("抓到你玩手机了！", "Caught you on your phone!") : tr("电脑都要凉啦", "Your Mac's getting cold!")
         return BreakoutFrame(
             box: box, opening: opening, hopTime: hop, approach: approach,
             walk: walk, phase: stride, side: facing, clock: clock, knock: impact, lift: lift,

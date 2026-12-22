@@ -59,6 +59,7 @@ final class NotchController: NSObject {
     private(set) var phase: NotchPhase = .closed
 
     var onStateChange: (() -> Void)?
+    var onLanguageSelected: ((AppLanguage) -> Void)?
 
     var appTheme: AppTheme {
         didSet {
@@ -120,7 +121,7 @@ final class NotchController: NSObject {
         syncSettingsView()
 
         panel.contentView = container
-        panel.title = "奶蛙小屋"
+        panel.title = tr("奶蛙小屋", "Naifrog")
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -231,6 +232,7 @@ final class NotchController: NSObject {
             self.container.settingsView.weatherSettings.update(theme: self.appTheme, display: display)
         }
 
+        container.settingsView.onLanguageSelected = { [weak self] in self?.onLanguageSelected?($0) }
         container.settingsView.onThemeSelected = { [weak self] theme in
             self?.appTheme = theme
         }
@@ -578,15 +580,15 @@ final class NotchController: NSObject {
         guard case .completed(let duration, _, _) = event else { return }
         if stage != nil { idle.dismiss() }
         let mins = max(1, Int(round(duration / 60)))
-        let suffix = focusTimer.linkedTodoID == nil ? "✦" : "· 点这里查看关联待办"
-        queuedCelebration = "专注 \(mins) 分钟完成 \(suffix)"
+        let suffix = focusTimer.linkedTodoID == nil ? "✦" : tr("· 点这里查看关联待办", "· View linked task")
+        queuedCelebration = tr("专注 \(mins) 分钟完成 \(suffix)", "Focus complete · \(mins) min \(suffix)")
         playWhenAvailable()
     }
 
     func previewCelebration() {
         guard queuedCelebration == nil, !hasActiveRoomAction, !isEditingText,
               activePopoverFrame == nil, !draggingMusic else { return }
-        queuedCelebration = "庆祝试播 ✦"
+        queuedCelebration = tr("庆祝试播 ✦", "Celebration preview ✦")
         playWhenAvailable()
     }
 

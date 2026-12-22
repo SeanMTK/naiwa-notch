@@ -51,7 +51,7 @@ struct DumbbellFly {
     static let rep2TremorFrequency: CGFloat = 50.0
 
     // Speech bubble exact copy & timing offsets
-    static let bubbleText = "希望这次斜方肌不要再变大了"
+    static let bubbleText = tr("希望这次斜方肌不要再变大了", "Hope my traps don't get any bigger.")
     static let bubblePopDelayAfterRep1Lift: TimeInterval = 0.06
     static let bubblePopDuration: TimeInterval = 0.28
     static let bubbleFadeLeadBeforeRep2LowerEnd: TimeInterval = 0.12

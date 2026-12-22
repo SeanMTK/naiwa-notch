@@ -268,7 +268,7 @@ final class IdleMonitor: NSObject {
 
     private func wakeDisplay() {
         var id: IOPMAssertionID = 0
-        if IOPMAssertionDeclareUserActivity("奶蛙久置提醒" as CFString, kIOPMUserActiveLocal, &id) == kIOReturnSuccess {
+        if IOPMAssertionDeclareUserActivity(tr("奶蛙久置提醒", "Naifrog idle alert") as CFString, kIOPMUserActiveLocal, &id) == kIOReturnSuccess {
             DispatchQueue.main.asyncAfter(deadline:.now() + 2) { [id] in IOPMAssertionRelease(id) }
         }
     }
@@ -277,8 +277,8 @@ final class IdleMonitor: NSObject {
         guard Bundle.main.bundleIdentifier != nil else { return }
         notified = true
         let content = UNMutableNotificationContent()
-        content.title = "奶蛙在等你"
-        content.body = "电脑都要凉啦，回来看看吧。"
+        content.title = tr("奶蛙在等你", "Naifrog is waiting")
+        content.body = tr("电脑都要凉啦，回来看看吧。", "Your Mac's getting cold. Come back!")
         content.sound = .default
         let center = UNUserNotificationCenter.current()
         let request = UNNotificationRequest(identifier:Self.noticeID,content:content,trigger:nil)

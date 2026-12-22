@@ -92,12 +92,12 @@ final class TodoView: FlippedView {
     }
 
     private func setupLeftColumn() {
-        clearCompletedButton.titleText = "清理"
+        clearCompletedButton.titleText = tr("清理", "Clear")
         clearCompletedButton.font = .systemFont(ofSize: 9.5, weight: .medium)
         clearCompletedButton.cornerRadius = 5
         clearCompletedButton.onClick = { [weak self] in self?.todoStore.clearCompleted() }
         addSubview(clearCompletedButton)
-        carryButton.toolTip = "把往日未完成计划移到今天，保留提醒时间"
+        carryButton.toolTip = tr("把往日未完成计划移到今天，保留提醒时间", "Move unfinished tasks to today and keep their alerts")
         carryButton.onClick = { [weak self] in self?.todoStore.carryForward() }
         addSubview(carryButton)
 
@@ -164,7 +164,7 @@ final class TodoView: FlippedView {
     private func setupRightColumn() {
         toggleCreateCalButton.iconKind = .plus
         toggleCreateCalButton.cornerRadius = 6
-        toggleCreateCalButton.toolTip = "在窗口内新建日程并同步到 Mac 日历"
+        toggleCreateCalButton.toolTip = tr("在窗口内新建日程并同步到 Mac 日历", "Create an event in Mac Calendar")
         toggleCreateCalButton.onClick = { [weak self] in self?.toggleCreateEventMode() }
         addSubview(toggleCreateCalButton)
 
@@ -196,10 +196,10 @@ final class TodoView: FlippedView {
             self?.onPopoverFrameChanged?(frame)
         }
 
-        dayBtn0.titleText = "今天"
-        dayBtn1.titleText = "明天"
-        dayBtn2.titleText = "后天"
-        dayBtnCustom.titleText = "选日 ▾"
+        dayBtn0.titleText = tr("今天", "Today")
+        dayBtn1.titleText = tr("明天", "Tomorrow")
+        dayBtn2.titleText = tr("后天", "In 2 days")
+        dayBtnCustom.titleText = tr("选日 ▾", "Date ▾")
         for (idx, btn) in [dayBtn0, dayBtn1, dayBtn2, dayBtnCustom].enumerated() {
             btn.font = .systemFont(ofSize: 9.8, weight: .semibold)
             btn.cornerRadius = 6
@@ -230,7 +230,7 @@ final class TodoView: FlippedView {
             createFormContainer.addSubview(btn)
         }
 
-        allDayButton.titleText = "全天"
+        allDayButton.titleText = tr("全天", "All day")
         allDayButton.font = .systemFont(ofSize: 9.8, weight: .semibold)
         allDayButton.cornerRadius = 6
         allDayButton.onClick = { [weak self] in
@@ -241,13 +241,13 @@ final class TodoView: FlippedView {
         }
         createFormContainer.addSubview(allDayButton)
 
-        cancelEventButton.titleText = "取消"
+        cancelEventButton.titleText = tr("取消", "Cancel")
         cancelEventButton.font = .systemFont(ofSize: 10.5, weight: .semibold)
         cancelEventButton.cornerRadius = 7
         cancelEventButton.onClick = { [weak self] in self?.closeCreateEventMode() }
         createFormContainer.addSubview(cancelEventButton)
 
-        saveEventButton.titleText = "写入 Mac 日历"
+        saveEventButton.titleText = tr("写入 Mac 日历", "Save to Calendar")
         saveEventButton.font = .systemFont(ofSize: 10.5, weight: .bold)
         saveEventButton.cornerRadius = 7
         saveEventButton.onClick = { [weak self] in self?.submitNewCalendarEvent() }
@@ -261,12 +261,13 @@ final class TodoView: FlippedView {
         let items = todoStore.visibleItems
         let completed = items.filter(\.isCompleted).count
         let dateFmt = DateFormatter()
-        dateFmt.dateFormat = "M月d日"
+        dateFmt.locale = AppLanguage.current.locale
+        dateFmt.dateFormat = tr("M月d日", "MMM d")
         todayLabel = dateFmt.string(from: Date())
         countLabel = "\(completed) / \(items.count)"
         let count = todoStore.carryCount
         carryButton.isHidden = count == 0
-        carryButton.titleText = "顺延 \(count)"
+        carryButton.titleText = tr("顺延 \(count)", "Move \(count)")
         carryButton.style(theme, size: 9.5)
         clearCompletedButton.isHidden = completed == 0
         clearCompletedButton.bgColor = p.cardBG
@@ -277,7 +278,7 @@ final class TodoView: FlippedView {
         refreshDraftTime()
         newTodoInput.textColor = p.primaryText
         newTodoInput.placeholderAttributedString = NSAttributedString(
-            string: "+ 添加一条今日计划…",
+            string: tr("+ 添加一条今日计划…", "+ Add a task…"),
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: p.mutedText]
         )
 
@@ -302,11 +303,11 @@ final class TodoView: FlippedView {
         calStateButton.useOutline(p, darkRadius: 7)
         switch calendarBridge.authState {
         case .notDetermined:
-            calStateButton.titleText = "授权连接系统日历"
+            calStateButton.titleText = tr("授权连接系统日历", "Allow Calendar access")
         case .denied:
-            calStateButton.titleText = "前往系统设置开启"
+            calStateButton.titleText = tr("前往系统设置开启", "Open System Settings")
         case .authorized:
-            calStateButton.titleText = "+ 新建一条日程"
+            calStateButton.titleText = tr("+ 新建一条日程", "+ New event")
         }
 
         rebuildCalendarRows()
@@ -378,7 +379,7 @@ final class TodoView: FlippedView {
         let p = theme.palette
         eventTitleInput.textColor = p.primaryText
         eventTitleInput.placeholderAttributedString = NSAttributedString(
-            string: "输入事件名称（如：组会、交报告）",
+            string: tr("输入事件名称（如：组会、交报告）", "Event title"),
             attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: p.mutedText]
         )
 
@@ -393,10 +394,11 @@ final class TodoView: FlippedView {
             let curYear = cal.component(.year, from: Date())
             let selYear = cal.component(.year, from: selectedEventDate)
             let fmt = DateFormatter()
+            fmt.locale = AppLanguage.current.locale
             fmt.dateFormat = selYear == curYear ? "M/d" : "yy/M/d"
             customTitle = fmt.string(from: selectedEventDate)
         } else {
-            customTitle = "选日 ▾"
+            customTitle = tr("选日 ▾", "Date ▾")
         }
         dayBtnCustom.titleText = customTitle
 
@@ -581,7 +583,7 @@ final class TodoView: FlippedView {
             .font: NSFont.systemFont(ofSize: 12, weight: .bold),
             .foregroundColor: p.primaryText
         ]
-        ("今日计划" as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
+        (tr("今日计划", "Today's Tasks") as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
 
         let subAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10, weight: .regular),
@@ -610,7 +612,7 @@ final class TodoView: FlippedView {
                 .font: NSFont.systemFont(ofSize: 11, weight: .regular),
                 .foregroundColor: p.mutedText
             ]
-            let msg = "还没有今日计划，在下方输入回车添加" as NSString
+            let msg = tr("还没有今日计划，在下方输入回车添加", "Type below and press Return to add a task") as NSString
             let s = msg.size(withAttributes: emptyAttrs)
             msg.draw(at: CGPoint(x: l.midX - s.width / 2, y: todoScrollView.frame.midY - s.height / 2), withAttributes: emptyAttrs)
         }
@@ -626,12 +628,12 @@ final class TodoView: FlippedView {
         inputPath.stroke()
 
         // Right header: 近期日程 / 新建日历事件
-        let rightTitle = isCreatingEvent ? "新建日历事件" : "近期日程"
+        let rightTitle = isCreatingEvent ? tr("新建日历事件", "New Event") : tr("近期日程", "Upcoming Events")
         (rightTitle as NSString).draw(at: CGPoint(x: r.minX + 2, y: r.minY + 1), withAttributes: titleAttrs)
 
         if !isCreatingEvent && calendarBridge.authState == .authorized {
             let shownCount = min(3, calendarBridge.upcomingEvents.count)
-            let statusText = shownCount > 0 ? "Mac 日历 · \(calendarBridge.upcomingEvents.count) 条" : "Mac 日历"
+            let statusText = shownCount > 0 ? tr("Mac 日历 · \(calendarBridge.upcomingEvents.count) 条", "Mac Calendar · \(calendarBridge.upcomingEvents.count)") : tr("Mac 日历", "Mac Calendar")
             let statusAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 9.5, weight: .medium),
                 .foregroundColor: p.isDark ? NSColor.hex(0x93BFA9) : p.mutedText
@@ -678,14 +680,14 @@ final class TodoView: FlippedView {
             let detail: String
             switch calendarBridge.authState {
             case .notDetermined:
-                heading = "连接 Mac 系统日历"
-                detail = "查看最近 3 条日程，也支持直接新建"
+                heading = tr("连接 Mac 系统日历", "Connect Mac Calendar")
+                detail = tr("查看最近 3 条日程，也支持直接新建", "See the next three events or add one here")
             case .denied:
-                heading = "未获得日历权限"
-                detail = "请在系统设置 → 隐私与安全性中开启"
+                heading = tr("未获得日历权限", "Calendar access is off")
+                detail = tr("请在系统设置 → 隐私与安全性中开启", "Allow access in Privacy & Security")
             case .authorized:
-                heading = "未来暂无日历日程"
-                detail = "安心专注，或点下方直接新建一条"
+                heading = tr("未来暂无日历日程", "No upcoming events")
+                detail = tr("安心专注，或点下方直接新建一条", "Add an event below")
             }
             let hs = (heading as NSString).size(withAttributes: hAttrs)
             let ds = (detail as NSString).size(withAttributes: dAttrs)
@@ -730,10 +732,10 @@ final class TodoView: FlippedView {
                 noteText = err
                 noteColor = p.dangerText
             } else if let cal = calendarBridge.selectedWritableCalendar {
-                noteText = "将写入「\(cal.title)」日历并同步 Mac 日历"
+                noteText = tr("将写入「\(cal.title)」日历并同步 Mac 日历", "Saves to “\(cal.title)” in Calendar")
                 noteColor = p.mutedText
             } else {
-                noteText = "保存时将同步写入 Mac 系统日历"
+                noteText = tr("保存时将同步写入 Mac 系统日历", "Saves to Mac Calendar")
                 noteColor = p.mutedText
             }
             let noteAttrs: [NSAttributedString.Key: Any] = [
@@ -888,7 +890,7 @@ final class TodoView: FlippedView {
         pickerController.dismiss()
         let title = eventTitleInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
-            createErrorText = "请先输入日程名称"
+            createErrorText = tr("请先输入日程名称", "Enter an event title")
             needsDisplay = true
             return
         }
@@ -1001,7 +1003,7 @@ private extension StyledPillButton {
         textColor = overdue ? (p.isDark ? .hex(0xFFBF85) : .hex(0x8A400E)) : p.primaryText
         borderColor = p.border
         useOutline(p, darkRadius: 5, paperWidth: 1)
-        toolTip = date.map { $0.formatted(date: .abbreviated, time: .shortened) + " · 修改或清除提醒" } ?? "设置计划完成时间"
+        toolTip = date.map { $0.formatted(date: .abbreviated, time: .shortened) + tr(" · 修改或清除提醒", " · Edit or clear reminder") } ?? tr("设置计划完成时间", "Set task due time")
         setAccessibilityLabel(toolTip)
     }
 }
@@ -1033,7 +1035,7 @@ private final class TodoRowView: FlippedView {
         }
         addSubview(timeButton)
         focusButton.iconKind = .clock
-        focusButton.titleText = "专注"
+        focusButton.titleText = tr("专注", "Focus")
         focusButton.font = .systemFont(ofSize: 9.2, weight: .semibold)
         focusButton.cornerRadius = 5
         focusButton.isHidden = true
@@ -1248,7 +1250,7 @@ private final class CalendarEventRowView: FlippedView {
     init(event: CalendarEventItem) {
         self.event = event
         super.init(frame: .zero)
-        addTodayButton.titleText = "+ 今日"
+        addTodayButton.titleText = tr("+ 今日", "+ Today")
         addTodayButton.font = .systemFont(ofSize: 8.8, weight: .semibold)
         addTodayButton.cornerRadius = 5
         addTodayButton.alphaValue = 0

@@ -132,7 +132,7 @@ final class NotchContainerView: FlippedView {
         expandedHost.addSubview(cameraCutout)
 
         // Clickable top bar behind nav buttons collapses/toggles the notch.
-        headerButton.setAccessibilityLabel("展开或收起奶蛙小屋")
+        headerButton.setAccessibilityLabel(tr("展开或收起奶蛙小屋", "Open or close Naifrog's room"))
         headerButton.target = self
         headerButton.action = #selector(toggleHeader)
         expandedHost.addSubview(headerButton)
@@ -140,7 +140,7 @@ final class NotchContainerView: FlippedView {
         // Top-left icon 1: Focus Timer
         focusNavButton.iconKind = .clock
         focusNavButton.cornerRadius = 7
-        focusNavButton.toolTip = "专注时长"
+        focusNavButton.toolTip = tr("专注时长", "Focus Timer")
         focusNavButton.onClick = { [weak self] in
             guard let self else { return }
             self.onSelectPage?(self.activePage == .focus ? .room : .focus)
@@ -150,7 +150,7 @@ final class NotchContainerView: FlippedView {
         // Top-left icon 2: To-Do List
         todoNavButton.iconKind = .todo
         todoNavButton.cornerRadius = 7
-        todoNavButton.toolTip = "待办清单与日历"
+        todoNavButton.toolTip = tr("待办清单与日历", "Tasks and Calendar")
         todoNavButton.onClick = { [weak self] in
             guard let self else { return }
             self.onSelectPage?(self.activePage == .todo ? .room : .todo)
@@ -160,7 +160,7 @@ final class NotchContainerView: FlippedView {
         // Top-left icon 3: Event Reminders (Water & Exercise)
         remindersNavButton.iconKind = .bell
         remindersNavButton.cornerRadius = 7
-        remindersNavButton.toolTip = "事件提醒（喝水 / 运动）"
+        remindersNavButton.toolTip = tr("事件提醒（喝水 / 运动）", "Water and exercise reminders")
         remindersNavButton.onClick = { [weak self] in
             guard let self else { return }
             self.onSelectPage?(self.activePage == .reminders ? .room : .reminders)
@@ -168,8 +168,8 @@ final class NotchContainerView: FlippedView {
         expandedHost.addSubview(remindersNavButton)
 
         musicNavButton.iconKind = .music
-        musicNavButton.toolTip = "音乐控制"
-        musicNavButton.setAccessibilityLabel("音乐控制")
+        musicNavButton.toolTip = tr("音乐控制", "Music Controls")
+        musicNavButton.setAccessibilityLabel(tr("音乐控制", "Music Controls"))
         musicNavButton.onClick = { [weak self] in
             guard let self else { return }
             self.onSelectPage?(self.activePage == .music ? .room : .music)
@@ -187,16 +187,16 @@ final class NotchContainerView: FlippedView {
         expandedHost.addSubview(focusClock)
 
         backRoomButton.iconKind = .backChevron
-        backRoomButton.titleText = "小屋"
+        backRoomButton.titleText = tr("小屋", "Room")
         backRoomButton.font = .systemFont(ofSize: 10.5, weight: .semibold)
         backRoomButton.cornerRadius = 7
-        backRoomButton.toolTip = "返回奶蛙小屋"
+        backRoomButton.toolTip = tr("返回奶蛙小屋", "Back to Naifrog's room")
         backRoomButton.onClick = { [weak self] in self?.onSelectPage?(.room) }
         expandedHost.addSubview(backRoomButton)
 
         settingsNavButton.iconKind = .gear
         settingsNavButton.cornerRadius = 7
-        settingsNavButton.toolTip = "设置"
+        settingsNavButton.toolTip = tr("设置", "Settings")
         settingsNavButton.onClick = { [weak self] in
             guard let self else { return }
             self.onSelectPage?(self.activePage == .settings ? .room : .settings)
@@ -353,7 +353,7 @@ final class NotchContainerView: FlippedView {
         let clock = focusView.timerText
         if focusClock.titleText != clock {
             focusClock.titleText = clock
-            focusNavButton.toolTip = collapsedFocusActive ? "计时 · " + clock : "专注时长"
+            focusNavButton.toolTip = collapsedFocusActive ? tr("计时 · ", "Timer · ") + clock : tr("专注时长", "Focus Timer")
         }
         updateClockVisibility()
         syncCollapsedOverlayGeometry()

@@ -1,0 +1,5 @@
+"CFBundleName" = "奶蛙";
+"CFBundleDisplayName" = "奶蛙";
+"NSAppleEventsUsageDescription" = "奶蛙通过「音乐」获取当前歌曲与封面，并在你点击时控制播放。";
+"NSCalendarsUsageDescription" = "奶蛙需要访问 Mac 系统日历，以显示近期日程并保存你在应用中新建的事件。";
+"NSCalendarsFullAccessUsageDescription" = "奶蛙读取 Mac 系统日历中的近期日程，并保存你在应用中新建的事件。";

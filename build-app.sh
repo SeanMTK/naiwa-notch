@@ -33,6 +33,7 @@ codesign --force --sign - "$framework"
 
 xcrun swiftc -target "$target" -O -module-cache-path "$build_dir/ModuleCache" \
   -framework AppKit -framework Carbon -framework IOKit -framework UserNotifications -framework EventKit -framework QuartzCore \
+  "$project_dir/Core/AppLanguage.swift" \
   "$project_dir/Core/AppTheme.swift" \
   "$project_dir/Core/IdleMonitor.swift" \
   "$project_dir/Core/BreakoutShow.swift" \
@@ -73,6 +74,7 @@ xcrun swiftc -target "$target" -O -module-cache-path "$build_dir/ModuleCache" \
   -o "$contents/MacOS/Naifrog"
 
 cp "$project_dir/App/Info.plist" "$contents/Info.plist"
+cp -R "$project_dir/Resources/en.lproj" "$project_dir/Resources/zh-Hans.lproj" "$contents/Resources/"
 cp "$project_dir/Resources/AppIcon.icns" "$contents/Resources/AppIcon.icns"
 cp "$project_dir/THIRD_PARTY_NOTICES.md" "$contents/Resources/"
 cp "$project_dir/Art/Scenes/奶蛙小房间-双状态概念稿.png" "$contents/Resources/StudyRoom.png"
