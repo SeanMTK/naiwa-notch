@@ -6,9 +6,9 @@
 
 ## 48 秒宣传片
 
-[![奶蛙跑出 Mac 刘海，伸手敲屏幕。点击打开宣传片。](docs/media/naifrog-trailer-cover.png)](docs/media/naifrog-trailer.mp4)
+https://github.com/user-attachments/assets/276bbe92-34e5-4ce5-8602-f472ebc19269
 
-[打开宣传片](docs/media/naifrog-trailer.mp4) · [下载 MP4](https://raw.githubusercontent.com/xuyanggao81-gif/naiwa-notch/main/docs/media/naifrog-trailer.mp4)
+[下载原画质 MP4](https://raw.githubusercontent.com/xuyanggao81-gif/naiwa-notch/main/docs/media/naifrog-trailer.mp4)
 
 跟奶蛙过一天。从离席后敲两下屏幕、接水后回头确认，到划掉待办、专注结束开合跳，再到切进深色小屋上床睡觉。打开声音可以听到原创配乐和两声敲击。
 

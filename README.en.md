@@ -6,9 +6,9 @@ Naifrog is a pixel-art companion that lives in your Mac's notch. Hover over its 
 
 ## Watch the 48-second trailer
 
-[![Naifrog reaches out of the Mac notch to tap the screen. Click to open the trailer.](docs/media/naifrog-trailer-cover.png)](docs/media/naifrog-trailer.mp4)
+https://github.com/user-attachments/assets/276bbe92-34e5-4ce5-8602-f472ebc19269
 
-[Open the trailer](docs/media/naifrog-trailer.mp4) · [Download MP4](https://raw.githubusercontent.com/xuyanggao81-gif/naiwa-notch/main/docs/media/naifrog-trailer.mp4)
+[Download the original MP4](https://raw.githubusercontent.com/xuyanggao81-gif/naiwa-notch/main/docs/media/naifrog-trailer.mp4)
 
 See Naifrog tap the glass, take a sip and glance back at you, cross off a task, celebrate a focus session, and tuck itself into bed in the dark room. Turn on the sound for the original score and the two knocks.
 
