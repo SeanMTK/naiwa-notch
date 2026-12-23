@@ -21,7 +21,9 @@ partial class Preferences
     public string FocusDay { get; set; } = "";
     public int Sessions { get; set; }
     public int TotalMinutes { get; set; }
-    public int Focus { get; set; } = 25;
+    public int Focus { get; set; } = 30;
+    public int WaterInterval { get; set; } = 45;
+    public int MoveInterval { get; set; } = 60;
     public List<string> Tasks { get; set; } = new();
     public string CollapsedMode { get; set; } = "hidden";
     public double HeadX { get; set; } = 0.5;
@@ -57,8 +59,7 @@ partial class Room : Window
     double headDragStartX, headDragOrigLeft;
     static DateTime Now => DateTime.UtcNow;
     string T(string cn, string en) => prefs.English ? en : cn;
-    Brush Ink => prefs.Dark ? Brushes.Ivory : Brushes.SaddleBrown;
-    static Brush Gold => Brushes.Moccasin;
+
     static string Asset(string name) => Path.Combine(AppContext.BaseDirectory, "Scenes", name + ".png");
     string Theme => prefs.Dark ? "dark" : "light";
     static BitmapImage Load(string name) => new(new Uri(Asset(name)));
@@ -71,30 +72,17 @@ partial class Room : Window
         var app = new Application();
         if (Array.IndexOf(args, "--test") >= 0)
         {
-            var test = new Room(true);
-            test.Show();
-            test.CheckFeatures();
-            foreach (bool en in new[] { true, false }) foreach (bool dark in new[] { true, false })
-            {
-                test.prefs.English = en;
-                test.prefs.Dark = dark;
-                foreach (string tab in new[] { "", "home", "tasks", "settings", "focus", "agenda", "weather", "routine", "music" })
-                {
-                    test.Open(tab);
-                    test.UpdateLayout();
-                }
-                foreach (string act in new[] { "water", "move", "jump" })
-                {
-                    test.Play(act);
-                    for (int i = 0; i < Count(act); i++) test.Frame(i);
-                    test.start = Now.AddMinutes(-1);
-                    test.Tick();
-                    if (act != "jump" && !test.confirm) return 2;
-                    test.Done();
-                }
+            try {
+                var test=new Room(true);
+                test.Show();
+                test.CheckFeatures();
+                test.CheckParity();
+                test.Close();
+                return 0;
+            } catch(Exception error) {
+                File.WriteAllText("failure.txt",error.ToString());
+                return 1;
             }
-            test.Close();
-            return 0;
         }
         using var mutex = new System.Threading.Mutex(true, @"Local\Naifrog.Notch", out bool first);
         if (!first) return 0;
@@ -110,6 +98,11 @@ partial class Room : Window
             try { prefs = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(file)) ?? new(); }
             catch (Exception) { MessageBox.Show("无法读取设置 / Could not read settings"); }
         }
+        prefs.Focus = Math.Clamp(prefs.Focus,1,180);
+        if (prefs.Size is not (512 or 560 or 640)) prefs.Size=560;
+        if (prefs.Water>0) prefs.WaterInterval=prefs.Water;
+        if (prefs.Move>0) prefs.MoveInterval=prefs.Move;
+        if (prefs.Idle>0) prefs.IdleInterval=prefs.Idle;
         if (prefs.Tasks.Count > 0)
         {
             prefs.Plans.AddRange(prefs.Tasks.Select(t => new Plan(t, null)));
@@ -132,13 +125,17 @@ partial class Room : Window
         MouseLeave += (_, _) =>
         {
             edgeHoverSince = default;
-            leave = Now.AddMilliseconds(520);
+            leave = Now.AddMilliseconds(250);
         };
         PreviewKeyDown += OnWindowPreviewKeyDown;
         SourceInitialized += (_, _) => HookHotKeys();
-        Closed += (_, _) => { ClearDismissHotKeys(); timer.Stop(); stage?.Close(); tray.Dispose(); foreach (var tap in taps) tap.Dispose(); };
+        Closed += (_, _) => { ClearDismissHotKeys(); timer.Stop(); StopRain(); stage?.Close(); tray.Dispose(); foreach (var tap in taps) tap.Dispose(); };
         water = Now.AddMinutes(prefs.Water);
         move = Now.AddMinutes(prefs.Move);
+        PreviewMouseWheel += (_,e) => {
+            if (!testing && page is "home" or "settings" && e.Delta>0 && !busy && !confirm && alert==null)
+                Open("");
+        };
         Open("");
         if (test) return;
         tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
@@ -172,7 +169,18 @@ partial class Room : Window
     {
         tray.ContextMenuStrip?.Dispose();
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(T("日历", "Calendar"), null, (_, _) => Open("agenda"));
+        menu.Items.Add(T("展开奶蛙小屋","Open room"),null,(_,_)=>Open("home"));
+        menu.Items.Add(T("专注时长","Focus timer"),null,(_,_)=>Open("focus"));
+        menu.Items.Add(T("待办清单与日历","Tasks and Calendar"),null,(_,_)=>Open("tasks"));
+        menu.Items.Add(T("事件提醒","Reminders"),null,(_,_)=>Open("reminders"));
+        menu.Items.Add(T("试播庆祝","Preview celebration"),null,(_,_)=>{
+            if (!busy && !confirm && !Away && !asleep && alert==null && stage==null) {
+                celebrationLabel=T("庆祝试播 ✦","Celebration preview ✦"); Play("jump",true);
+            }
+        });
+        menu.Items.Add(T("移开鼠标保持展开","Keep room open"),null,(_,_)=>{
+            pinned=!pinned; MenuItems(); if (page=="settings") Open(page);
+        }).Text=(pinned ? "✓ " : "")+T("移开鼠标保持展开","Keep room open");
         menu.Items.Add(T("音乐", "Music"), null, (_, _) => Open("music"));
         menu.Items.Add(T("天气", "Weather"), null, (_, _) => Open("weather"));
         menu.Items.Add(T("作息", "Routine"), null, (_, _) => Open("routine"));
@@ -190,61 +198,11 @@ partial class Room : Window
         File.Move(file + ".tmp", file, true);
     }
 
-    StackPanel Row()
-    {
-        var row = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 4, 0, 4)
-        };
-        stack.Children.Add(row);
-        return row;
-    }
-
-    static void ButtonOn(Panel row, string title, Action action)
-    {
-        var b = new Button
-        {
-            Content = title,
-            Margin = new Thickness(3, 0, 3, 0),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(7, 5, 7, 5),
-            Background = Gold,
-            Foreground = Brushes.SaddleBrown,
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        b.Click += (_, _) => action();
-        row.Children.Add(b);
-    }
-
-    void Minutes(string label, int value, Action<int> apply, int min = 0, int max = 240, int[]? choices = null)
-    {
-        var row = Row();
-        row.Children.Add(new TextBlock { Text = label, Width = 190, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center });
-        var box = new TextBox { Text = value.ToString(), Width = 55, MaxLength = 4, Padding = new Thickness(4) };
-        row.Children.Add(box);
-        box.TextChanged += (_, _) =>
-        {
-            bool ok = int.TryParse(box.Text, out int n) && n >= min && n <= max;
-            box.Background = ok ? Brushes.White : Brushes.MistyRose;
-            if (ok) { apply(n); Save(); }
-        };
-        if (choices != null)
-        {
-            foreach (var m in choices) ButtonOn(row, m + "m", () => { box.Text = m.ToString(); });
-        }
-        box.LostFocus += (_, _) =>
-        {
-            if (box.Background == Brushes.MistyRose) box.Text = value.ToString();
-        };
-    }
-
     double HeadLeftFor(double fraction)
     {
         var area = SystemParameters.WorkArea;
         double minX = area.Left + 6;
-        double maxX = Math.Max(minX, area.Right - 6 - 34);
+        double maxX = Math.Max(minX, area.Right - 6 - 28);
         return Math.Round(minX + (maxX - minX) * Math.Clamp(fraction, 0, 1));
     }
 
@@ -252,7 +210,7 @@ partial class Room : Window
     {
         var area = SystemParameters.WorkArea;
         double minX = area.Left + 6;
-        double maxX = Math.Max(minX, area.Right - 6 - 34);
+        double maxX = Math.Max(minX, area.Right - 6 - 28);
         return maxX > minX ? Math.Clamp((left - minX) / (maxX - minX), 0, 1) : 0.5;
     }
 
@@ -264,16 +222,23 @@ partial class Room : Window
         if (tab != "home") autoExpanded = false;
         question = -1;
         motionClock.Reset();
+        string previous=page;
+        if (tab!="home") forecastVisible=false;
+        if (tab!="focus") cancelUntil=default;
+        buttons.Clear();
+        progressRing=null;
+        displayTime=null;
         page = tab;
         if (tab != "home") SettleVisit();
         edgeHoverSince = default;
         leave = Now.AddSeconds(2);
         stack.Children.Clear();
-        if (clock.Parent is Panel parent) parent.Children.Remove(clock);
+        if (clock.Parent is Border parent) parent.Child=null;
         if (overlay.Parent is Panel old) old.Children.Remove(overlay);
         var border = (Border)Content;
         if (tab == "")
         {
+            stack.LayoutTransform=Transform.Identity;
             SyncDismissHotKeys();
             if (!busy && stage == null) timer.Interval = TimeSpan.FromMilliseconds(prefs.Hover ? 100 : 250);
             if (prefs.CollapsedMode != "head")
@@ -289,7 +254,7 @@ partial class Room : Window
             border.Background = Brushes.Transparent;
             border.Padding = new Thickness(0);
             stack.LayoutTransform = Transform.Identity;
-            Width = 34;
+            Width = 28;
             Left = HeadLeftFor(prefs.HeadX);
             Top = SystemParameters.WorkArea.Top;
             var head = new Image
@@ -297,7 +262,7 @@ partial class Room : Window
                 Source = Load("head"),
                 Width = 26,
                 Height = 20,
-                Margin = new Thickness(4, 3, 4, 3),
+                Margin = new Thickness(1, 2, 1, 2),
                 Opacity = Away ? 0.55 : 1.0,
                 Cursor = System.Windows.Input.Cursors.Hand,
                 ToolTip = T("点击展开奶蛙，按住可左右拖动位置", "Click to open · Drag along top edge")
@@ -337,159 +302,16 @@ partial class Room : Window
             if (!testing) Visibility = Visibility.Visible;
             return;
         }
-        if (!testing) Visibility = Visibility.Visible;
-        if (!busy && stage == null) timer.Interval = TimeSpan.FromMilliseconds(250);
-        border.Padding = new Thickness(0, 0, 0, 5);
-        border.Background = prefs.Dark ? new SolidColorBrush(Color.FromRgb(35, 30, 26)) : Brushes.FloralWhite;
-        stack.LayoutTransform = new ScaleTransform(prefs.Size / 560.0, prefs.Size / 560.0);
-        Width = prefs.Size;
-        Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - Width) / 2;
-        Top = SystemParameters.WorkArea.Top;
-        var nav = Row();
-        nav.Children.Add(new Image { Source = Load("head"), Width = 37, Margin = new Thickness(6, 0, 7, 0) });
-        clock.Foreground = Ink;
-        clock.Text = Clock();
-        nav.Children.Add(clock);
-        SyncDismissHotKeys();
-        if (alert != null) AlertPane();
-        else if (confirm) ButtonOn(nav, animation == "water" ? T("喝过水了吗？ ✓", "Had some water? ✓") : T("运动好了吗？ ✓", "Moved a little? ✓"), Done);
-        else if (busy) ButtonOn(nav, T("结束动作", "Finish"), Done);
-        else
-        {
-            ButtonOn(nav, T("小屋", "Home"), () => Open("home"));
-            ButtonOn(nav, T("专注", "Focus"), () => Open("focus"));
-            ButtonOn(nav, T("待办", "Tasks"), () => Open("tasks"));
-            ButtonOn(nav, "♫", () => Open("music"));
-            ButtonOn(nav, T("设置", "Settings"), () => Open("settings"));
-            ButtonOn(nav, pinned ? T("取消固定", "Unpin") : T("固定", "Pin"), () => { pinned = !pinned; Open(tab); });
-            ButtonOn(nav, "−", () => Open(""));
-        }
-        if (tab == "home")
-        {
-            var room = new Grid { Width = 560, Height = 204 };
-            room.Children.Add(new Image { Source = Load(WeatherImage()) });
-            overlay.Source = confirm || alert != null ? Load(Theme + "look") : asleep ? Load(Theme + "sleep") : null;
-            room.Children.Add(overlay);
-            AttachWalker(room);
-            if (Away && !busy && alert == null) motionClock.Restart();
-            room.MouseLeftButtonDown += (_, e) =>
-            {
-                if (busy || confirm || alert != null) return;
-                if (ClickWalker(e.GetPosition(room))) return;
-                double x = e.GetPosition(room).X;
-                if (x < 174 && e.GetPosition(room).Y < (prefs.Dark ? 110 : 78)) Open("weather");
-                else if (x < 174) { woke = asleep && QuietHours; manualNap = !asleep; SleepNow(!asleep); }
-                else if (asleep) { manualNap = false; woke = QuietHours; SleepNow(false); }
-                else if (x < 288) Play("move");
-                else if (x < 380) Play("water");
-                else Open("focus");
-            };
-            stack.Children.Add(room);
-        }
-        else if (tab == "focus")
-        {
-            if (focusId != null)
-            {
-                var task = LabelOf(prefs.Plans.Find(x => x.Id == focusId)?.Title ?? "");
-                task.MaxWidth = 430; task.TextTrimming = TextTrimming.CharacterEllipsis;
-                Row().Children.Add(task);
-            }
-            if (end == default) Minutes(T("专注时长（分钟）", "Focus minutes"), prefs.Focus, n => prefs.Focus = n, 1, 240, FocusMinutes);
-            var today = prefs.FocusDay == DateTime.Today.ToString("yyyyMMdd");
-            Row().Children.Add(LabelOf(T("今日专注", "Today") + "   " + (today ? prefs.TotalMinutes : 0) + " min  ·  " + (today ? prefs.Sessions : 0) + " ×"));
-            var buttons = Row();
-            ButtonOn(buttons, end == default ? T("开始专注", "Start focus") : T("停止计时", "Stop timer"), () =>
-            {
-                if (end != default)
-                {
-                    if (!shortBreak && end <= (paused ?? Now)) CompleteFocus();
-                    else { end = default; focusId = null; paused = null; }
-                }
-                else { shortBreak = false; planned = prefs.Focus; end = Now.AddMinutes(planned); }
-                Open("home");
-            });
-            if (end != default) ButtonOn(buttons, paused == null ? T("暂停", "Pause") : T("继续", "Resume"), () =>
-            {
-                if (paused is DateTime since) { end += Now - since; paused = null; } else paused = Now;
-                Open("focus");
-            });
-            if (end == default) ButtonOn(buttons, T("短休 5 分钟", "5 min break"), () =>
-            {
-                focusId = null; shortBreak = true; end = Now.AddMinutes(5); Open("home");
-            });
-            ButtonOn(Row(), T("试播庆祝", "Preview celebration"), () => Play("jump"));
-        }
-        else if (tab == "tasks" || tab == "agenda") AgendaPane(tab == "agenda");
-        else if (tab == "weather") WeatherPane();
-        else if (tab == "routine") RoutinePane();
-        else if (tab == "music")
-        {
-            if (testing) MusicMessage("Test");
-            else { Row().Children.Add(LabelOf("♫")); _ = Music(); }
-        }
-        else
-        {
-            var links = Row();
-            ButtonOn(links, T("窗外天气", "Weather"), () => Open("weather"));
-            ButtonOn(links, T("日历与提醒", "Calendar"), () => Open("agenda"));
-            ButtonOn(links, T("陪伴与作息", "Routine"), () => Open("routine"));
-            var row = Row();
-            ButtonOn(row, prefs.English ? "简体中文" : "English", () => { prefs.English = !prefs.English; Save(); MenuItems(); Open(tab); });
-            ButtonOn(row, prefs.Dark ? T("原木小屋", "Light room") : T("深色小屋", "Dark room"), () => { prefs.Dark = !prefs.Dark; Save(); Open(tab); });
-            ButtonOn(row, T("退出", "Quit"), Close);
-            AwayNote();
-            Minutes(T("喝水间隔（分钟，0 关闭）", "Water (min, 0 off)"), prefs.Water, n => { prefs.Water = n; water = Away || asleep || n == 0 ? DateTime.MaxValue : Now.AddMinutes(n); }, choices: ReminderMinutes);
-            Minutes(T("运动间隔（分钟，0 关闭）", "Move (min, 0 off)"), prefs.Move, n => { prefs.Move = n; move = Away || asleep || n == 0 ? DateTime.MaxValue : Now.AddMinutes(n); }, choices: ReminderMinutes);
-            var collapsedRow = Row();
-            collapsedRow.Children.Add(LabelOf(T("收起方式", "Collapsed")));
-            foreach (var (mode, label) in new[] { ("hidden", T("完全隐藏", "Hidden")), ("head", T("顶部露头", "Top Head")) })
-                ButtonOn(collapsedRow, (prefs.CollapsedMode == mode ? "✓ " : "") + label, () =>
-                {
-                    prefs.CollapsedMode = mode;
-                    Save();
-                    Open(tab);
-                });
-            var keyRow = Row();
-            keyRow.Children.Add(LabelOf(T("秒缩快捷键", "Quick dismiss")));
-            foreach (var (id, label) in new[]
-            {
-                ("esc_space", T("Esc/空格", "Esc/Space")),
-                ("esc", T("仅 Esc", "Esc")),
-                ("alt_space", "Alt+Space"),
-                ("off", T("关闭", "Off"))
-            })
-                ButtonOn(keyRow, (prefs.DismissKey == id ? "✓ " : "") + label, () =>
-                {
-                    recordingShortcut = false;
-                    prefs.DismissKey = id;
-                    Save();
-                    SyncDismissHotKeys();
-                    Open(tab);
-                });
-            var customLabel = recordingShortcut
-                ? T("请按键…", "Press key…")
-                : (prefs.DismissKey == "custom" ? "✓ " + FormatDismissKey(prefs) : T("自定义", "Custom"));
-            ButtonOn(keyRow, customLabel, () =>
-            {
-                recordingShortcut = !recordingShortcut;
-                SyncDismissHotKeys();
-                Open(tab);
-                if (recordingShortcut) Activate();
-            });
-            row = Row();
-            var auto = new CheckBox { Content = T("自动检查更新", "Auto-check updates"), Foreground = Ink, IsChecked = prefs.Auto, VerticalAlignment = VerticalAlignment.Center };
-            auto.Click += (_, _) => { prefs.Auto = auto.IsChecked == true; Save(); };
-            row.Children.Add(auto);
-            ButtonOn(row, T("检查更新", "Check updates") + " · " + current, async () => await Check(true));
-            ButtonOn(row, T("历史版本", "History"), () => Process.Start(new ProcessStartInfo(Releases) { UseShellExecute = true }));
-        }
+        if (!busy) timer.Interval=TimeSpan.FromMilliseconds(50);
+        Expanded(previous);
     }
 
     string Clock()
     {
         if (end == default) return "Naifrog";
         var left = end - (paused ?? Now);
-        return (left < TimeSpan.Zero ? "+" : "") + left.Duration().ToString(@"hh\:mm\:ss");
+        int total=(int)(left<TimeSpan.Zero ? Math.Floor(-left.TotalSeconds) : Math.Ceiling(left.TotalSeconds));
+        return (left<TimeSpan.Zero ? "+" : "")+$"{total/60:00}:{total%60:00}";
     }
     string? completed;
     void CompleteFocus()
@@ -499,57 +321,57 @@ partial class Room : Window
             string day = DateTime.Today.ToString("yyyyMMdd");
             if (prefs.FocusDay != day) { prefs.FocusDay = day; prefs.Sessions = prefs.TotalMinutes = 0; }
             prefs.Sessions++;
-            prefs.TotalMinutes += planned + (int)Math.Max(0, ((paused ?? Now) - end).TotalMinutes);
+            finishedMinutes=planned+(int)Math.Round(Math.Max(0,((paused ?? Now)-end).TotalMinutes),MidpointRounding.AwayFromZero);
+            prefs.TotalMinutes+=finishedMinutes;
+            celebrationLabel=T($"专注 {finishedMinutes} 分钟完成 ✦",$"Focus complete · {finishedMinutes} min ✦");
             Save();
         }
         end = default; paused = null;
         if (shortBreak) { shortBreak = false; if (!testing) tray.ShowBalloonTip(3500, "Naifrog", T("休息结束啦", "Break complete"), Forms.ToolTipIcon.Info); }
-        else { pending.Enqueue("jump"); completed = focusId; }
+        else { pending.Enqueue("jump"); completed=focusId; }
         focusId = null;
     }
-    static int Count(string a) => a == "move" ? 168 : a == "water" ? 120 : 63;
-    void Play(string action, bool automatic = false)
+    static readonly Dictionary<string,double> times=JsonSerializer.Deserialize<Dictionary<string,double>>(
+        File.ReadAllText(Path.ChangeExtension(Asset("times"),"json")))!;
+    static int Count(string a)=>(int)Math.Ceiling(times[a]*(a=="sleep" ? 10 : 24));
+    void Play(string action, bool automatic=false)
     {
-        animation = action;
-        busy = true;
-        if (automatic) autoExpanded = true;
+        animation=action;
+        busy=true;
+        autoExpanded=automatic;
         Open("home");
-        SyncDismissHotKeys();
-        start = Now;
-        timer.Interval = TimeSpan.FromSeconds(1.0 / 12);
+        start=Now;
+        Frame(0);
+        timer.Interval=TimeSpan.FromSeconds(1.0/24);
     }
 
     void Frame(int i)
     {
-        var key = animation + i;
-        if (prefs.English && animation == "move" && File.Exists(Asset(Theme + "en" + key))) key = "en" + key;
-        overlay.Source = Load(Theme + key);
+        var key=animation+i;
+        if (prefs.English && animation=="move" && File.Exists(Asset(Theme+"en"+key))) key="en"+key;
+        overlay.Source=Load(Theme+key);
     }
 
     void Done()
     {
-        if (animation == "water") water = Now.AddMinutes(prefs.Water);
-        if (animation == "move") move = Now.AddMinutes(prefs.Move);
-        if (animation == "jump" && completed != null)
-        {
-            alert = prefs.Plans.Find(x => x.Id == completed);
-            completed = null;
-        }
-        confirm = busy = autoExpanded = false;
-        SyncDismissHotKeys();
-        timer.Interval = TimeSpan.FromMilliseconds(250);
+        if (confirm && animation=="water") water=Now.AddMinutes(prefs.Water);
+        if (confirm && animation=="move") move=Now.AddMinutes(prefs.Move);
+        if (animation is "bed" or "wake" or "disturbed") SleepNow(animation=="bed");
+        confirm=busy=autoExpanded=false;
         Open("home");
     }
 
     void Tick()
     {
         if (stage != null) { StageTick(); return; }
-        clock.Text = Clock();
+        clock.Text=Clock();
+        UpdateDials();
+        UpdateBackdrop();
         if (!testing)
         {
             if (prefs.Auto && Now >= checkAt && end == default && !busy && alert == null && !confirm && page is "" or "home") { checkAt = Now.AddDays(1); _ = Check(false); }
             if (prefs.Outlook && Now >= syncAt && !syncing) _ = Sync();
-            if (page == "music" && Now >= musicAt) _ = Music();
+            if (page is "music" or "home" && Now >= musicAt) _ = Music();
             if (prefs.City != null && prefs.Mode == "auto" && Now >= weatherAt) _ = RefreshWeather();
         }
         if (paused == null && end != default && Now >= end && (shortBreak || !prefs.Flow))
@@ -561,15 +383,18 @@ partial class Room : Window
         var shouldSleep = manualNap || (prefs.Sleep && QuietHours && !woke);
         if (Away && shouldSleep && page == "home" && alert == null && !busy) {
             if (visit != Visit.Bed && CanAsk) VisitPlace(Visit.Bed);
-        } else if (!busy && !confirm && alert == null && !(Away && !CanAsk && page == "home")) SleepNow(shouldSleep);
+        } else if (!busy && !confirm && alert==null && !(Away && !CanAsk && page=="home") && shouldSleep!=asleep) {
+            if (page=="home") Play(shouldSleep ? "bed" : "wake");
+            else SleepNow(shouldSleep);
+        }
         TickVisit();
         if (!Away && !asleep && !busy && !confirm && prefs.Water > 0 && Now >= water) { water = DateTime.MaxValue; pending.Enqueue("water"); }
         if (!Away && !asleep && !busy && !confirm && prefs.Move > 0 && Now >= move) { move = DateTime.MaxValue; pending.Enqueue("move"); }
         if (busy)
         {
-            int i = (int)Math.Max(0, (Now - start).TotalSeconds * 12);
+            int i = (int)Math.Max(0, (Now - start).TotalSeconds * 24);
             if (i < Count(animation)) Frame(i);
-            else if (animation == "jump") Done();
+            else if (!autoExpanded || animation is not ("water" or "move")) Done();
             else { busy = false; confirm = true; timer.Interval = TimeSpan.FromMilliseconds(250); Open("home"); }
             return;
         }
@@ -602,8 +427,11 @@ partial class Room : Window
         if (confirm || alert != null || testing) return;
         if (page != "" && page != "home")
         {
-            if (pending.Count == 0 && !prefs.Plans.Any(p => Due(p, Now) != null)) return;
-            if (!IsMouseOver && !IsKeyboardFocusWithin && Now > leave) Open("home");
+            if (pending.Count==0 && !prefs.Plans.Any(p=>Due(p,Now)!=null)) {
+                if (!pinned && !IsMouseOver && Now>leave && !recordingShortcut && !Editing) Open("");
+                return;
+            }
+            if (!IsMouseOver && !Editing && Now > leave) Open("home");
             else
             {
                 if (Now >= bannerAt)
@@ -622,7 +450,7 @@ partial class Room : Window
         }
         if (prefs.Idle > 0 && !asleep && !Away)
         {
-            var idle = IdleSeconds();
+            var idle = InactiveSeconds();
             if (idle < 2) idleShown = false;
             if (!idleShown && idle >= prefs.Idle * 60 && (Now - activeSince).TotalSeconds >= prefs.Idle * 60 &&
                !(prefs.Quiet && QuietHours) && !FullScreen() && !IsMouseOver) { StartShow(false); return; }

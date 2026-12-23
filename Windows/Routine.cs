@@ -15,6 +15,8 @@ partial class Preferences
     public int Wake { get; set; } = 480;
     public bool Quiet { get; set; } = true;
     public int Idle { get; set; }
+    public bool Typing { get; set; } = true;
+    public int IdleInterval { get; set; } = 5;
     public bool Mute { get; set; }
     public bool Flow { get; set; }
     public bool Hover { get; set; } = true;
@@ -49,7 +51,7 @@ partial class Room
         double y = matrix.HasValue ? pt.y * matrix.Value.M22 : pt.y;
         var area = SystemParameters.WorkArea;
         double center = area.Left + area.Width / 2;
-        return y <= area.Top + 2 && Math.Abs(x - center) <= 95;
+        return y >= area.Top-1 && y <= area.Top + 3 && Math.Abs(x - center) <= 90;
     }
 
     internal static (uint Mod, uint Vk)[] DismissBindings(Preferences p) => p.DismissKey switch
@@ -187,41 +189,13 @@ partial class Room
     int lastTap = -1;
     DateTime activeSince = Now;
 
-    void RoutinePane()
+    Point32 previousMouse;
+    DateTime lastMouse=Now;
+    double InactiveSeconds()
     {
-        var row = Row();
-        void Toggle(string label, bool enabled, Action<bool> set)
-        {
-            var box = new CheckBox { Content = label, IsChecked = enabled, Foreground = Ink, Margin = new Thickness(8, 3, 8, 3) };
-            box.Click += (_, _) => { set(box.IsChecked == true); Save(); };
-            row.Children.Add(box);
-        }
-        Toggle(T("自动作息", "Sleep"), prefs.Sleep, v => prefs.Sleep = v);
-        Toggle(T("夜间免打扰", "Quiet hours"), prefs.Quiet, v => prefs.Quiet = v);
-        Toggle(T("敲击静音", "Mute taps"), prefs.Mute, v => prefs.Mute = v);
-        row = Row();
-        void TimeField(string label, int value, Action<int> set)
-        {
-            row.Children.Add(LabelOf(label));
-            var b = new TextBox { Width = 70, Text = TimeSpan.FromMinutes(value).ToString(@"hh\:mm"), Margin = new Thickness(5) };
-            b.LostFocus += (_, _) =>
-            {
-                if (TimeOnly.TryParseExact(b.Text, "HH:mm", out var time)) { value = time.Hour * 60 + time.Minute; set(value); Save(); }
-                b.Text = TimeSpan.FromMinutes(value).ToString(@"hh\:mm");
-            };
-            row.Children.Add(b);
-        }
-        TimeField(T("入睡", "Bedtime"), prefs.Bed, v => prefs.Bed = v);
-        TimeField(T("起床", "Wake up"), prefs.Wake, v => prefs.Wake = v);
-        AwayNote();
-        Minutes(T("离席敲屏（分钟，0 关闭）", "Idle minutes (0 off)"), prefs.Idle, n => prefs.Idle = n, 0, 1440);
-        row = Row();
-        Toggle(T("悬停展开", "Hover"), prefs.Hover, v => prefs.Hover = v);
-        Toggle(T("心流超时", "Overtime"), prefs.Flow, v => prefs.Flow = v);
-        if (!Away) ButtonOn(row, T("试播敲屏", "Preview taps"), () => StartShow(true));
-        row = Row();
-        foreach (var (size, text) in new[] { (512, T("紧凑", "Small")), (560, T("标准", "Regular")), (640, T("宽敞", "Large")) })
-            ButtonOn(row, (prefs.Size == size ? "✓ " : "") + text, () => { prefs.Size = size; Save(); Open("routine"); });
+        if (prefs.Typing || !GetCursorPos(out var point)) return IdleSeconds();
+        if (point.x!=previousMouse.x || point.y!=previousMouse.y) { lastMouse=Now; previousMouse=point; }
+        return (Now-lastMouse).TotalSeconds;
     }
 
     void SleepNow(bool sleep)
@@ -284,7 +258,7 @@ partial class Room
     {
         if (stage == null) return;
         double t = show.Elapsed.TotalSeconds;
-        if ((preview && t >= 7.25) || (!preview && (IdleSeconds() < 0.6 || FullScreen() || (prefs.Quiet && QuietHours))) || t > 120)
+        if ((preview && t >= 7.25) || (!preview && (InactiveSeconds() < 0.6 || FullScreen() || (prefs.Quiet && QuietHours))) || t > 120)
             ReturnHome();
         if (returning >= 0)
         {

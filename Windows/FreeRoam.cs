@@ -10,10 +10,10 @@ using System.Windows.Media.Imaging;
 
 partial class Room
 {
-    enum Visit { Seated, Leave, Rest, Walk, Idle, Window, Return, Water, Exercise, Bed }
+    enum Visit { Seated, Leave, Rest, Walk, Idle, Stretch, Yawn, Peek, Window, Return, Water, Exercise, Bed }
     Visit visit, previousVisit, restAfter;
     bool Away => visit != Visit.Seated;
-    bool CanAsk => visit is Visit.Seated or Visit.Rest or Visit.Walk or Visit.Idle or Visit.Window;
+    bool CanAsk => visit is Visit.Seated or Visit.Rest or Visit.Walk or Visit.Idle or Visit.Stretch or Visit.Yawn or Visit.Peek or Visit.Window;
     const double Chair = 436.42;
     double frogX = Chair, departure, destination, elapsed, walkSeconds, hold, question = -1;
     int steps;
@@ -23,11 +23,6 @@ partial class Room
     Image? walker;
     Border? seatChoice;
     string? overlayKey;
-
-    void AwayNote()
-    {
-        if (Away) Row().Children.Add(LabelOf(T("奶蛙自由活动中，回座后重新计时", "Roaming · Timers restart on return")));
-    }
 
     void SetSeat(bool away)
     {
@@ -74,7 +69,7 @@ partial class Room
     void VisitPlace(Visit next)
     {
         if (next == Visit.Leave) SetSeat(true);
-        if (next is Visit.Walk or Visit.Window or Visit.Idle) previousVisit = next;
+        if (next is Visit.Walk or Visit.Window or Visit.Idle or Visit.Stretch or Visit.Yawn or Visit.Peek) previousVisit = next;
         if (next == Visit.Rest) restAfter = visit;
         visit = next;
         question = -1;
@@ -104,8 +99,9 @@ partial class Room
     {
         Visit choice;
         do {
-            var roll = Random.Shared.Next(75);
-            choice = roll < 30 ? Visit.Walk : roll < 55 ? Visit.Window : Visit.Idle;
+            var roll = Random.Shared.Next(100);
+            choice = roll < 30 ? Visit.Walk : roll < 55 ? Visit.Window : roll < 75 ? Visit.Idle :
+                roll < 85 ? Visit.Stretch : roll < 95 ? Visit.Yawn : Visit.Peek;
         } while (choice == previousVisit);
         VisitPlace(choice);
     }
@@ -135,42 +131,34 @@ partial class Room
                 VisitPlace(Away ? Visit.Return : Visit.Leave);
         };
         room.Children.Add(button);
-        if (Away && alert != null) {
-            var notice = new Border { Background=Brushes.Cornsilk, BorderBrush=Brushes.Black, BorderThickness=new Thickness(1.5),
-                CornerRadius=new CornerRadius(7), Padding=new Thickness(9,4,9,4),
-                Child=new TextBlock { Text=alert.Title, Foreground=Brushes.Black, MaxWidth=175, TextTrimming=TextTrimming.CharacterEllipsis } };
-            Canvas.SetTop(notice,55);
-            Canvas.SetLeft(notice,Math.Clamp(frogX-86,6,350));
-            floor.Children.Add(notice);
-        }
         if (Away && !busy) RenderVisit();
     }
+
+    bool FrogAt(Point point) => Away ? Math.Abs(point.X-frogX)<=25 && point.Y is >= 101 and <= 176 :
+        Box("room.frog").Contains(point);
 
     bool ClickWalker(Point point)
     {
         if (asleep) return false;
         if (!CanAsk) return true;
-        bool frog = Away ? Math.Abs(point.X-frogX) <= 25 && point.Y is >= 101 and <= 176 :
-            new Rect(398,89,55,59).Contains(point);
-        if (frog) {
+        if (FrogAt(point)) {
             question = 0;
             motionClock.Restart();
             RenderVisit();
             return true;
         }
-        if (Away && new Rect(382,87,73,82).Contains(point)) {
+        if (Away && Box("room.seat").Contains(point)) {
             VisitPlace(Visit.Return);
             return true;
         }
         question = -1;
         if (Away) {
-            if (point.X < 174 && point.Y >= (prefs.Dark ? 110 : 78)) {
+            if (Box("room.bed").Contains(point)) {
                 manualNap = true;
                 VisitPlace(Visit.Bed);
                 return true;
             }
-            if (point.X >= 174 && point.X < 380) {
-                if (point.Y < 85) return true;
+            if (Box("room.move").Contains(point) || Box("room.water").Contains(point)) {
                 VisitPlace(point.X < 288 ? Visit.Exercise : Visit.Water);
                 return true;
             }
@@ -205,7 +193,7 @@ partial class Room
         }
         if (!Away) { Scene(asking && question > 0.09 ? "look" : ""); return; }
         if (asking || alert != null) { Sprite("rest0"); return; }
-        double turn = walkSeconds == 0 ? 0 : 0.42;
+        double turn = walkSeconds == 0 ? 0 : visit is Visit.Walk or Visit.Window ? .54 : .28;
         double t = elapsed-turn-walkSeconds;
         bool right = destination > departure;
         if (t < 0) {
@@ -239,6 +227,9 @@ partial class Room
             case Visit.Return: ResetSeat(); RenderVisit(); break;
             case Visit.Walk when frame < 13: Sprite("turn"+(12-frame),right); break;
             case Visit.Window when frame < 63: Sprite("window"+frame); break;
+            case Visit.Stretch when frame < 92: Sprite("stretch"+frame); break;
+            case Visit.Yawn when frame < 104: Sprite("yawn"+frame); break;
+            case Visit.Peek when frame < 112: Sprite("peek"+frame); break;
             case Visit.Idle when frame < 92: Sprite("idle"+frame); break;
             case Visit.Water when frame < 71: Scene("sip"+frame); break;
             case Visit.Exercise when frame < 164:
@@ -268,6 +259,6 @@ partial class Room
             if (question >= 3.18) question = -1;
         } else elapsed += delta;
         RenderVisit();
-        if (!CanAsk) leave = Now.AddMilliseconds(520);
+        if (!CanAsk) leave = Now.AddMilliseconds(250);
     }
 }

@@ -12,12 +12,19 @@ using System.Windows.Controls;
 record Plan(string Title, DateTime? At, bool Event = false, bool Remote = false, string? Key = null)
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
+    public bool Done { get; set; }
+    public DateTime Day { get; set; }=DateTime.Today;
+    public bool AllDay { get; init; }
+    public int Duration { get; init; }=30;
+    public DateTime Seen { get; set; }=DateTime.UtcNow;
     public int LastLead { get; set; } = int.MaxValue;
 }
 
 partial class Preferences
 {
     public List<Plan> Plans { get; set; } = new();
+    public int[] Leads { get; set; }={ 1440,60,30 };
+    public bool AllDayAlerts { get; set; }=true;
     public bool Outlook { get; set; }
     public bool DayBefore { get; set; } = true;
     public bool HourBefore { get; set; } = true;
@@ -41,7 +48,8 @@ partial class Room
             dynamic entry = calendar.Items.Add(1);
             entry.Subject = add.Title;
             entry.Start = add.At!.Value.ToLocalTime();
-            entry.Duration = 30;
+            entry.Duration=add.Duration;
+            entry.AllDayEvent=add.AllDay;
             entry.Save();
         }
         dynamic items = calendar.Items;
@@ -54,10 +62,10 @@ partial class Room
         {
             DateTime local = item.Start;
             bool allDay = item.AllDayEvent;
-            if (allDay) local = local.Date.AddHours(9);
+            if (allDay) local=local.Date;
             var at = local.ToUniversalTime();
             var title = (string?)item.Subject ?? "–";
-            result.Add(new Plan(title, at, true, true, (string)item.EntryID + ":" + at.Ticks));
+            result.Add(new Plan(title, at, true, true, (string)item.EntryID + ":" + at.Ticks) { AllDay=allDay, Duration=(int)item.Duration });
             if (result.Count >= 500) break;
         }
         return result;
@@ -81,7 +89,10 @@ partial class Room
             var events = await completion.Task;
             if (!prefs.Outlook) return;
             foreach (var entry in events)
-                entry.LastLead = prefs.Plans.FirstOrDefault(p => p.Remote && p.Key == entry.Key)?.LastLead ?? int.MaxValue;
+            {
+                var known=prefs.Plans.FirstOrDefault(p=>p.Remote && p.Key==entry.Key);
+                if (known!=null) { entry.LastLead=known.LastLead; entry.Seen=known.Seen; }
+            }
             prefs.Plans.RemoveAll(p => p.Remote);
             prefs.Plans.AddRange(events);
             Save();
@@ -96,7 +107,7 @@ partial class Room
         {
             syncAt = Now.AddMinutes(5);
             syncing = false;
-            if (page == "agenda") Open("agenda");
+            if (page is "calendar" or "tasks" && !Editing) Open(page);
         }
     }
 
@@ -105,7 +116,8 @@ partial class Room
         static string Stamp(DateTime t) => t.ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var name = p.Title.Replace("\\", "\\\\").Replace(",", "\\,").Replace(";", "\\;").Replace("\r", "").Replace("\n", "\\n");
         return string.Join("\r\n", new[]{"BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Naifrog//Calendar//EN","BEGIN:VEVENT",
-            "UID:"+p.Id+"@naifrog","DTSTAMP:"+Stamp(Now),"DTSTART:"+Stamp(p.At!.Value),"DTEND:"+Stamp(p.At.Value.AddMinutes(30)),
+            "UID:"+p.Id+"@naifrog","DTSTAMP:"+Stamp(Now),p.AllDay ? "DTSTART;VALUE=DATE:"+p.At!.Value.ToLocalTime().ToString("yyyyMMdd") : "DTSTART:"+Stamp(p.At!.Value),
+            p.AllDay ? "DTEND;VALUE=DATE:"+p.At.Value.ToLocalTime().AddDays(1).ToString("yyyyMMdd") : "DTEND:"+Stamp(p.At.Value.AddMinutes(p.Duration)),
             "SUMMARY:"+name,"END:VEVENT","END:VCALENDAR",""});
     }
     void Export(Plan p)
@@ -114,111 +126,182 @@ partial class Room
         if (dialog.ShowDialog(this) == true) File.WriteAllText(dialog.FileName, CalendarFile(p), new UTF8Encoding(false));
     }
 
-    void AgendaPane(bool events)
+    IEnumerable<Plan> TodayTasks()=>prefs.Plans.Where(p=>!p.Event && p.Day.Date==DateTime.Today);
+    void CalendarPane()
     {
-        var row = Row();
-        ButtonOn(row, T("待办", "Tasks"), () => Open("tasks"));
-        ButtonOn(row, T("日历", "Calendar"), () => Open("agenda"));
-        if (events)
-        {
-            ButtonOn(row, prefs.Outlook ? T("断开 Outlook", "Disconnect Outlook") : T("连接经典 Outlook", "Connect classic Outlook"), () =>
-            {
-                prefs.Outlook = !prefs.Outlook;
-                if (!prefs.Outlook) { prefs.Plans.RemoveAll(p => p.Remote); syncStatus = ""; }
-                Save(); Open("agenda");
-                if (prefs.Outlook) _ = Sync();
-            });
-            if (prefs.Outlook) ButtonOn(row, T("刷新", "Sync"), () => _ = Sync());
-            row = Row();
-            void Lead(string label, bool enabled, Action<bool> set)
-            {
-                var b = new CheckBox { Content = label, IsChecked = enabled, Foreground = Ink, Margin = new Thickness(5) };
-                b.Click += (_, _) => { set(b.IsChecked == true); Save(); };
-                row.Children.Add(b);
-            }
-            row.Children.Add(LabelOf(T("提前", "Before")));
-            Lead(T("一天", "1d"), prefs.DayBefore, v => prefs.DayBefore = v);
-            Lead(T("一小时", "1h"), prefs.HourBefore, v => prefs.HourBefore = v);
-            Lead(T("半小时", "30m"), prefs.HalfHour, v => prefs.HalfHour = v);
-            row.Children.Add(LabelOf(syncing ? T("同步中", "Syncing") : syncStatus));
+        Caption(pane,new Rect(12,8,196,24),T("日程提醒","Calendar alerts"),13,true);
+        Place(pane,new Border {Background=Line},new Rect(222,9,1,184));
+        var flags=new[]{prefs.DayBefore,prefs.HourBefore,prefs.HalfHour};
+        for(int i=0;i<3;i++) {
+            int index=i;
+            Switch(pane,12,38+i*33,T("提前（分钟）","Before (min)"),flags[i],v=>{
+                if(index==0) prefs.DayBefore=v;
+                else if(index==1) prefs.HourBefore=v;
+                else prefs.HalfHour=v;
+            },196);
+            var f=Field(pane,new Rect(103,36+i*33,60,23),prefs.Leads[i].ToString(),"1–10080",5);
+            f.LostKeyboardFocus+=(_,_)=>{
+                if(int.TryParse(f.Text,out var n) && n>=1 && n<=10080) { prefs.Leads[index]=n; Save(); }
+                f.Text=prefs.Leads[index].ToString();
+            };
+            f.KeyDown+=(_,e)=>{ if(e.Key==System.Windows.Input.Key.Enter) System.Windows.Input.Keyboard.ClearFocus(); };
         }
-        var input = new TextBox { Width = 230, MaxLength = 140, Padding = new Thickness(4), ToolTip = T("输入标题", "Enter title") };
-        var date = new DatePicker { SelectedDate = DateTime.Today, Width = 140 };
-        var time = new TextBox
-        {
-            Width = 65,
-            Text = events ? DateTime.Now.AddMinutes(30).ToString("HH:mm") : "",
-            Padding = new Thickness(4),
-            ToolTip = T("HH:mm，待办可留空", "HH:mm, optional for tasks")
-        };
-        if (events) date.SelectedDate = DateTime.Now.AddMinutes(30).Date;
-        row = Row();
-        row.Children.Add(input); row.Children.Add(date); row.Children.Add(time);
-        bool ReadTime(out DateTime? at)
-        {
-            at = null;
-            if (!events && time.Text.Trim() == "") return true;
-            if (!TimeOnly.TryParseExact(time.Text.Trim(), "HH:mm", out var hour) || date.SelectedDate == null)
-            {
-                time.Background = System.Windows.Media.Brushes.MistyRose; return false;
-            }
-            at = date.SelectedDate.Value.Date.Add(hour.ToTimeSpan()).ToUniversalTime();
-            return true;
+        Switch(pane,12,141,T("全天日程","All-day events"),prefs.AllDayAlerts,v=>prefs.AllDayAlerts=v,196);
+        Caption(pane,new Rect(235,8,175,24),T("参与提醒的日历","Calendars with alerts"),13,true);
+        Caption(pane,new Rect(236,40,176,25),"Outlook  ·  "+T("默认日历","Default"),11,true);
+        Pill(pane,new Rect(236,74,171,26),prefs.Outlook ? T("断开 Outlook","Disconnect Outlook") : T("连接经典 Outlook","Connect classic Outlook"),()=>{
+            prefs.Outlook=!prefs.Outlook;
+            if (!prefs.Outlook) { prefs.Plans.RemoveAll(p=>p.Remote); syncStatus=""; }
+            Changed();
+            if (prefs.Outlook) _=Sync();
+        },true);
+        if(prefs.Outlook) Pill(pane,new Rect(236,108,171,24),T("刷新","Sync"),()=>_=Sync());
+        Caption(pane,new Rect(236,138,176,26),syncing ? T("同步中","Syncing") : syncStatus,10,false,Subtle);
+    }
+
+    void AgendaPane(bool create)
+    {
+        double w=prefs.Dark ? 274 : 245;
+        double x=w+30, rw=521-x;
+        Place(body,new Border { Background=Line },new Rect(x-8,10,1.5,182));
+        var today=TodayTasks().ToList();
+        var earlier=prefs.Plans.Where(p=>!p.Event && !p.Done && p.Day.Date<DateTime.Today).ToList();
+        Caption(body,new Rect(16,7,105,20),T("今日计划","Today's Tasks"),13,true);
+        Caption(body,new Rect(w-14,8,32,19),$"{today.Count(p=>p.Done)}/{today.Count}",10,true);
+        if(today.Any(p=>p.Done)) Pill(body,new Rect(w-62,7,43,20),T("清除","Clear"),()=>{
+            prefs.Plans.RemoveAll(p=>!p.Event && p.Done && p.Day.Date==DateTime.Today); Changed();
+        },false,10);
+        if(earlier.Count>0) Pill(body,new Rect(w-117,7,52,20),T("转入","Carry")+" "+earlier.Count,()=>{
+            foreach(var p in earlier) p.Day=DateTime.Today;
+            Changed();
+        },false,10);
+        var list=new StackPanel();
+        Place(body,new ScrollViewer { Content=list, VerticalScrollBarVisibility=ScrollBarVisibility.Auto },new Rect(15,31,w,128));
+        if(today.Count==0) {
+            Place(body,Picture("head"),new Rect(15+w/2-15,55,30,24));
+            Caption(body,new Rect(15,85,w,22),T("还没有今日计划，在下方输入回车添加","Type below and press Enter to add a task"),10.5,false,Subtle).TextAlignment=TextAlignment.Center;
         }
+        var input=Field(body,new Rect(15,166,w-89,26),"",T("添加一条今日计划","Add a task"));
+        var prompt=Caption(body,new Rect(21,166,w-104,26),T("+ 添加一条今日计划…","+ Add a task…"),11,false,Subtle);
+        prompt.IsHitTestVisible=false;
+        input.TextChanged+=(_,_)=>prompt.Visibility=input.Text=="" ? Visibility.Visible : Visibility.Hidden;
+        var time=Field(body,new Rect(17+w-89,166,57,26),"","HH:mm",5);
+        Plan? editing=null;
+        void Submit()
+        {
+            if(input.Text.Trim()=="") return;
+            DateTime? due=null;
+            if(time.Text.Trim()!="") {
+                if(!TimeOnly.TryParseExact(time.Text.Trim(),"HH:mm",out var stamp)) { time.Focus(); return; }
+                due=DateTime.Today.Add(stamp.ToTimeSpan()).ToUniversalTime();
+            }
+            if(editing==null) prefs.Plans.Add(new Plan(input.Text.Trim(),due));
+            else prefs.Plans[prefs.Plans.IndexOf(editing)]=editing with { Title=input.Text.Trim(), At=due, LastLead=int.MaxValue };
+            Changed();
+        }
+        Pill(body,new Rect(w-11,166,26,26),"+",Submit,true,14);
+        foreach (var f in new[]{input,time}) f.KeyDown+=(_,e)=>{ if(e.Key==System.Windows.Input.Key.Enter) Submit(); };
+        foreach(var p in today.OrderBy(p=>p.Done))
+        {
+            var row=new Canvas {Height=32};
+            list.Children.Add(row);
+            Pill(row,new Rect(0,4,20,20),p.Done ? "✓" : "",()=>{
+                p.Done=!p.Done; Changed();
+            },p.Done);
+            var title=Caption(row,new Rect(25,3,w-154,24),p.Title,11,true,p.Done ? Subtle : Ink);
+            title.ToolTip=p.Title;
+            if(p.Done) title.TextDecorations=TextDecorations.Strikethrough;
+            void Edit() { editing=p; input.Text=p.Title; time.Text=p.At?.ToLocalTime().ToString("HH:mm") ?? ""; Activate(); time.Focus(); }
+            title.MouseLeftButtonDown+=(_,_)=>Edit();
+            var action=Pill(row,new Rect(w-126,3,39,22),T("专注","Focus"),()=>{
+                if(end==default) { finishedMinutes=0; focusId=p.Id; }
+                Open("focus");
+            },false,10);
+            action.IsEnabled=!p.Done;
+            Pill(row,new Rect(w-84,3,20,22),"×",()=>{ prefs.Plans.Remove(p); Changed(); });
+            Pill(row,new Rect(w-61,3,43,22),p.At?.ToLocalTime().ToString("HH:mm") ?? "◷",Edit,false,10);
+        }
+        Caption(body,new Rect(x,7,rw-25,21),create ? T("新建日历事件","New Event") : T("近期日程","Upcoming Events"),13,true);
+        Pill(body,new Rect(501,7,20,20),create ? "×" : "+",()=>Open(create ? "tasks" : "agenda"),true,14);
+        if(create) { CreateEvent(x,rw); return; }
+        var events=prefs.Plans.Where(p=>p.Event && p.At?.ToLocalTime().Date>=DateTime.Today).OrderBy(p=>p.At).ToList();
+        if(events.Count==0) {
+            Caption(body,new Rect(x,67,rw,24),prefs.Outlook ? T("未来暂无日历日程","No upcoming events") : T("连接系统日历","Connect Calendar"),12,true).TextAlignment=TextAlignment.Center;
+            Pill(body,new Rect(x+rw/2-64,126,128,25),prefs.Outlook ? T("刷新","Sync") : T("授权连接系统日历","Allow Calendar access"),()=>{
+                if (prefs.Outlook) _=Sync(); else Open("calendar");
+            },true);
+            return;
+        }
+        var upcoming=new StackPanel();
+        Place(body,new ScrollViewer { Content=upcoming,VerticalScrollBarVisibility=ScrollBarVisibility.Auto },new Rect(x,31,rw,161));
+        foreach(var p in events) {
+            var row=new Canvas {Height=48, Background=Card,Margin=new Thickness(0,0,0,4)};
+            upcoming.Children.Add(row);
+            Caption(row,new Rect(6,2,rw-84,22),p.Title,11,true).ToolTip=p.Title;
+            Caption(row,new Rect(6,24,rw-84,18),p.At?.ToLocalTime().ToString(p.AllDay ? "MM/dd" : "MM/dd HH:mm") ?? "",10,false,Subtle);
+            Pill(row,new Rect(rw-75,2,54,20),T("加到今天","To tasks"),()=>{ prefs.Plans.Add(new Plan(p.Title,null)); Changed(); },false,10);
+            Pill(row,new Rect(rw-75,24,30,20),".ics",()=>Export(p),false,10);
+            if(!p.Remote) Pill(row,new Rect(rw-43,24,22,20),"×",()=>{ prefs.Plans.Remove(p); Changed(); });
+        }
+    }
+
+    void CreateEvent(double x,double width)
+    {
+        var startAt=DateTime.Now.AddMinutes(30);
+        var title=Field(body,new Rect(x,35,width,25),"",T("日程标题","Event title"));
+        var date=Place(body,new DatePicker { SelectedDate=startAt.Date,FontSize=11 },new Rect(x,67,width,25));
+        date.CalendarOpened+=(_,_)=>popup=true;
+        date.CalendarClosed+=(_,_)=>popup=false;
+        var from=Field(body,new Rect(x,100,61,24),startAt.ToString("HH:mm"),"HH:mm",5);
+        var until=Field(body,new Rect(x+68,100,61,24),startAt.AddMinutes(30).ToString("HH:mm"),"HH:mm",5);
+        var all=Place(body,new CheckBox { Content=T("全天","All day"),FontSize=11,Foreground=Ink },new Rect(x+141,105,72,22));
+        var error=Caption(body,new Rect(x,130,width,20),"",10,false,Subtle);
         void Add(bool remote)
         {
-            if (input.Text.Trim() == "" || !ReadTime(out var at)) return;
-            var plan = new Plan(input.Text.Trim(), at, events);
-            if (remote) { if (!syncing) { _ = Sync(plan); Open("agenda"); } return; }
-            prefs.Plans.Add(plan); Save(); Open(page);
-        }
-        ButtonOn(row, T("添加", "Add"), () => Add(false));
-        input.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Add(false); };
-        if (events && prefs.Outlook && !syncing) ButtonOn(Row(), T("新建到 Outlook（30 分钟）", "Create in Outlook (30 min)"), () => Add(true));
-        if (!events) Row().Children.Add(LabelOf(T("右侧填 HH:mm 设提醒，点铃铛将所选时间应用到已有待办", "Enter HH:mm for alerts. Apply the chosen time with ⏱.")));
-        var list = new StackPanel();
-        foreach (var p in prefs.Plans.Where(p => p.Event == events).OrderBy(p => p.At ?? DateTime.MaxValue))
-        {
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-            var label = LabelOf((p.Remote ? "◉ " : "") + (p.At?.ToLocalTime().ToString("MM/dd HH:mm ") ?? "") + p.Title);
-            label.Width = events ? 325 : 267; label.TextTrimming = TextTrimming.CharacterEllipsis; label.ToolTip = p.Title;
-            line.Children.Add(label);
-            if (!events)
-            {
-                ButtonOn(line, "⏱", () => { if (ReadTime(out var at)) { prefs.Plans[prefs.Plans.IndexOf(p)] = p with { At = at, LastLead = int.MaxValue }; Save(); Open(page); } });
-                ButtonOn(line, T("专注", "Focus"), () => { if (end == default) { focusId = p.Id; Open("focus"); } });
-                ButtonOn(line, T("明天", "Tomorrow"), () => { prefs.Plans[prefs.Plans.IndexOf(p)] = p with { At = DateTime.Today.AddDays(1).Add(p.At?.ToLocalTime().TimeOfDay ?? TimeSpan.FromHours(9)).ToUniversalTime(), LastLead = int.MaxValue }; Save(); Open(page); });
+            if(title.Text.Trim()=="" || date.SelectedDate==null) { title.Focus(); return; }
+            bool allDay=all.IsChecked==true;
+            if(!TimeOnly.TryParseExact(allDay ? "00:00" : from.Text,"HH:mm",out var a) ||
+               !TimeOnly.TryParseExact(allDay ? "00:00" : until.Text,"HH:mm",out var b)) {
+                error.Text=T("请输入 HH:mm","Enter HH:mm"); return;
             }
-            else ButtonOn(line, ".ics", () => Export(p));
-            if (!p.Remote) ButtonOn(line, events ? "×" : "✓", () => { prefs.Plans.Remove(p); Save(); Open(page); });
-            list.Children.Add(line);
+            var p=new Plan(title.Text.Trim(),date.SelectedDate.Value.Date.Add(a.ToTimeSpan()).ToUniversalTime(),true)
+                { AllDay=allDay,Duration=allDay ? 1440 : Math.Max(1,(int)(b-a).TotalMinutes) };
+            if (remote) { if(syncing) { error.Text=T("同步中","Syncing"); return; } _=Sync(p); }
+            else { prefs.Plans.Add(p); Save(); }
+            Open("tasks");
         }
-        stack.Children.Add(new ScrollViewer { Content = list, Height = 145, Width = 524, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Pill(body,new Rect(x,154,62,26),T("取消","Cancel"),()=>Open("tasks"));
+        Pill(body,new Rect(x+66,154,width-66,26),prefs.Outlook ? T("写入 Outlook","Save to Outlook") : T("保存日程","Save event"),()=>Add(prefs.Outlook),true);
+        if(prefs.Outlook) Pill(body,new Rect(x+width-78,128,78,20),T("本地保存","Save locally"),()=>Add(false),false,10);
     }
+
     int? Due(Plan p, DateTime now)
     {
-        if (!p.At.HasValue) return null;
-        double left = (p.At.Value - now).TotalMinutes;
-        if (p.Event && left < -30) return null;
-        if (left <= 0) return p.LastLead > 0 ? 0 : null;
-        if (!p.Event) return null;
-        foreach (var (m, on) in new[] { (30, prefs.HalfHour), (60, prefs.HourBefore), (1440, prefs.DayBefore) })
-            if (on && left <= m && p.LastLead > m) return m;
+        if(p.Done || p.At is not DateTime at) return null;
+        if(!p.Event) return at<=now && p.LastLead>0 ? 0 : null;
+        if(p.AllDay) return prefs.AllDayAlerts && p.LastLead>0 && at.ToLocalTime().Date==now.ToLocalTime().Date &&
+            now>=activeSince.AddSeconds(4) ? 0 : null;
+        if(at<=now) return null;
+        var enabled=new[]{prefs.DayBefore,prefs.HourBefore,prefs.HalfHour};
+        foreach(var lead in prefs.Leads.Where((_,i)=>enabled[i]).OrderBy(m=>m)) {
+            DateTime fire=lead%1440==0 ? at.ToLocalTime().AddDays(-lead/1440).ToUniversalTime() : at.AddMinutes(-lead);
+            if(fire>=p.Seen && fire<=now && p.LastLead>lead) return lead;
+        }
         return null;
     }
+
     void AlertPane()
     {
-        var p = alert!;
-        var title = LabelOf(p.At?.ToLocalTime().ToString("MM/dd HH:mm ") + p.Title);
-        title.Width = 310; title.TextTrimming = TextTrimming.CharacterEllipsis; title.ToolTip = p.Title;
-        var row = Row();
-        row.Children.Add(title);
-        void Finish() { alert = null; Save(); Open("home"); }
-        ButtonOn(row, p.Event ? T("知道了", "OK") : T("完成", "Done"), () => { if (!p.Event) prefs.Plans.Remove(p); Finish(); });
-        if (!p.Event)
-        {
-            ButtonOn(row, "+10 min", () => { prefs.Plans[prefs.Plans.IndexOf(p)] = p with { At = Now.AddMinutes(10), LastLead = int.MaxValue }; Finish(); });
-            ButtonOn(row, "×", Finish);
+        var p=alert!;
+        var balloon=Place(body,new Canvas { Background=Card },new Rect(Away ? Math.Clamp(frogX-140,12,254) : 126,6,262,77));
+        Caption(balloon,new Rect(8,2,246,23),p.Event ? p.Title : T($"「{p.Title}」做完了嘛？",$"Finished “{p.Title}”?"),12,true).ToolTip=p.Title;
+        Caption(balloon,new Rect(8,24,246,18),p.At?.ToLocalTime().ToString("MM/dd HH:mm") ?? "",10,false,Subtle);
+        void Finish() { alert=null; autoExpanded=false; Save(); Open("home"); }
+        Pill(balloon,new Rect(8,45,74,24),p.Event ? T("知道了","OK") : T("完成","Done"),()=>{ if(!p.Event) p.Done=true; Finish(); },true);
+        if(!p.Event) {
+            Pill(balloon,new Rect(88,45,78,24),"+10 min",()=>{ prefs.Plans[prefs.Plans.IndexOf(p)]=p with { At=Now.AddMinutes(10),LastLead=int.MaxValue }; Finish(); });
+            Pill(balloon,new Rect(172,45,82,24),T("取消提醒","Clear alert"),Finish);
         }
+        else if(!p.AllDay) Pill(balloon,new Rect(89,45,162,24),T("本次不再提醒","Skip further alerts"),()=>{ p.LastLead=0; Finish(); });
     }
 }

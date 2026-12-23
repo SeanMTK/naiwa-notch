@@ -1,3 +1,7 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -11,7 +15,7 @@ partial class Room
         Require(ReminderMinutes.SequenceEqual(new[] { 5, 15, 30, 60 }), "reminder presets");
         Require(Night(23 * 60, 1320, 480) && Night(1, 1320, 480) && !Night(480, 1320, 480), "night");
         var t = Now;
-        var meeting = new Plan("Team, review", t.AddHours(2), true);
+        var meeting = new Plan("Team, review", t.AddHours(2), true) { Seen=t.AddDays(-1) };
         Require(Due(meeting, t) == 1440, "day");
         meeting.LastLead = 1440;
         Require(Due(meeting, t) == null && Due(meeting, t.AddMinutes(60)) == 60 && Due(meeting, t.AddMinutes(91)) == 30, "heads up");
@@ -37,7 +41,7 @@ partial class Room
         foreach (var prefix in new[] { "light", "dark" })
             foreach (var (clip,count) in new[] { ("leave",63), ("return",20), ("sip",71), ("lift",164), ("tuck",57) })
                 for (int i = 0; i < count; i++) Require(File.Exists(Asset(prefix + clip + i)), clip);
-        foreach (var (clip,count) in new[] { ("idle",92), ("window",63), ("rest",64), ("turn",13), ("step",32) })
+        foreach (var (clip,count) in new[] { ("idle",92), ("peek",112), ("stretch",92), ("yawn",104), ("window",63), ("rest",64), ("turn",13), ("step",32) })
             for (int i = 0; i < count; i++) Require(File.Exists(Asset("roam"+clip+i)), clip);
         foreach (var sound in taps) sound.Load();
         prefs.Flow = true; end = Now.AddSeconds(-2); Tick();
@@ -110,5 +114,103 @@ partial class Room
         Require(!autoExpanded && !busy && !confirm && page == "", "instant dismiss collapsed");
         Require(water > Now.AddMinutes(25), "water countdown reset on dismiss");
         prefs.Water = 0;
+    }
+
+    void CheckParity()
+    {
+        static void Require(bool ok,string name) { if (!ok) throw new InvalidOperationException(name); }
+        void Click(string id)
+        {
+            UpdateLayout();
+            var b=buttons[id];
+            Require(b.IsEnabled && b.ActualWidth>0 && b.ActualHeight>0,id);
+            b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        void Snapshot(string suffix)
+        {
+            UpdateLayout();
+            Require(Math.Abs(ActualWidth-prefs.Size)<2 && Math.Abs(ActualHeight-(prefs.Size==512 ? 224 : prefs.Size==640 ? 272 : 236))<2,
+                $"window bounds {ActualWidth}x{ActualHeight} {Skin}{suffix}");
+            var bmp=new RenderTargetBitmap((int)ActualWidth*2,(int)ActualHeight*2,192,192,PixelFormats.Pbgra32);
+            bmp.Render((Border)Content);
+            var png=new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bmp));
+            using var file=File.Create(Skin+suffix+".png");
+            png.Save(file);
+        }
+        prefs.HintShown=true;
+        prefs.Mode="sun";
+        foreach(bool en in new[]{false,true}) foreach(bool dark in new[]{false,true})
+        {
+            prefs.English=en; prefs.Dark=dark; prefs.Mode=dark ? "night" : "sun";
+            prefs.Plans.Clear();
+            foreach(int size in new[]{512,640,560}) {
+                prefs.Size=size;
+                Open("home");
+                Snapshot("home"+size);
+                Require(Target(new Point(302,100))=="" && Target(new Point(274,24))=="","blank wall");
+                Require(Target(new Point(340,120))=="water" && Target(new Point(214,144))=="move","props");
+                Require(Target(new Point(425,115))=="frog" && Target(new Point(498,124))=="desk","frog and desk");
+                Require(Target(new Point(99,40))=="window" && Target(new Point(102,138))=="bed","window and bed");
+            }
+            Click("nav-home.focus");
+            Snapshot("focus");
+            Click("focus.45");
+            Require(prefs.Focus==45,"focus preset");
+            Click("focus.start");
+            Require(end>Now.AddMinutes(44),"start");
+            Snapshot("active");
+            PauseTimer(); Require(paused!=null,"pause"); PauseTimer();
+            StopTimer(); Require(end!=default,"confirm before cancelling"); StopTimer();
+            Require(end==default,"stop");
+            Click("focus.30");
+            Click("nav-focus.reminders");
+            Snapshot("reminders");
+            Click("reminders.move");
+            Click("reminders.15");
+            Click("toggle.move");
+            Require(prefs.Move==15 && move>Now.AddMinutes(14),"set disabled interval then enable");
+            Snapshot("exercise");
+            Click("toggle.move");
+            Click("reminders.water");
+            Click("nav-reminders.settings");
+            Snapshot("settings");
+            Click("general.pin"); Require(pinned,"pin"); Click("general.pin");
+            foreach(var tab in new[]{"weather","routine","calendar","updates"}) {
+                Click("side."+tab);
+                Snapshot(tab);
+            }
+            Click("nav-settings.tasks");
+            Snapshot("tasks");
+            prefs.Plans.Add(new Plan("Design review",Now.AddMinutes(30)));
+            prefs.Plans.Add(new Plan("Weekly planning",Now.AddHours(2),true));
+            foreach(var page in new[]{"tasks","agenda","music"}) { Open(page); Snapshot(page+"-populated"); }
+            Open("home");
+            RoomClick(new Point(340,125));
+            Require(busy && !autoExpanded,"manual action");
+            start=Now.AddMinutes(-1); Tick();
+            Require(!busy && !confirm,"manual action has no prompt");
+            foreach(var action in new[]{"water","move","jump","bed","wake","disturbed","sleep"}) {
+                if (action!="sleep") Play(action,true);
+                animation=action;
+                for(int i=0;i<Count(action);i++) {
+                    Frame(i);
+                    if(i==Count(action)/2) Snapshot(action);
+                }
+                if(action=="sleep") continue;
+                start=Now.AddMinutes(-1); Tick();
+                if(action is "water" or "move") {
+                    Require(confirm,"reminder confirmation "+action);
+                    Snapshot("ok"+action);
+                    var r=Box(action=="move" ? "room.okMove" : "room.ok");
+                    RoomClick(new Point(r.X+5,r.Y+5));
+                    Require(!confirm,"bubble click");
+                }
+            }
+            foreach(var gesture in new[]{Visit.Stretch,Visit.Peek,Visit.Yawn}) {
+                VisitPlace(gesture); elapsed=2; RenderVisit(); Snapshot(gesture.ToString());
+                elapsed=10; RenderVisit(); Require(visit==Visit.Rest,"rest after "+gesture); ResetSeat();
+            }
+        }
     }
 }

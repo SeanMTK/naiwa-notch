@@ -8,7 +8,10 @@ if ($LASTEXITCODE) { throw 'Packaging failed' }
 $test = Join-Path $env:RUNNER_TEMP 'Installed'
 $p = Start-Process build/dist/Naifrog-Windows-x64.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$test`"" -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw 'Installation failed' }
-$p = Start-Process "$test\Naifrog.exe" -ArgumentList '--test' -PassThru -Wait
+$shots = (New-Item -ItemType Directory -Force build/previews).FullName
+$p = Start-Process "$test\Naifrog.exe" -ArgumentList '--test' -PassThru -Wait -WorkingDirectory $shots
+if (Test-Path "$shots\failure.txt") { Get-Content "$shots\failure.txt" }
+
 if ($p.ExitCode -ne 0) { throw "Smoke test failed $($p.ExitCode)" }
 Write-Output 'PASS installed app, bilingual UI, themes, all animation frames and confirmations'
 Write-Output 'PASS calendar, task reminders, forecast decode, windows, flow, sleep and idle animation'
