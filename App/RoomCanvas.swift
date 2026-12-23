@@ -951,7 +951,7 @@ final class RoomCanvas: FlippedView {
             walk.draw(in:context.cgContext, bounds:bounds)
             context.restoreGraphicsState()
         }
-        if let celebration = focusCelebration {
+        if let celebration = focusCelebration, !celebration.label.isEmpty {
             drawCelebrationBadge(celebration, in: layout)
         }
 
@@ -1281,3 +1281,13 @@ final class RoomCanvas: FlippedView {
                    respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
     }
 }
+
+#if WINDOWS_ART
+extension RoomCanvas {
+    func exportBeat(_ time: Double) { musicClock = time }
+    var exportTargets: [String:NSView] {
+        ["window":windowButton, "water":coolerButton, "move":dumbbellRackButton,
+         "bed":bedButton, "desk":deskButton, "seat":chairButton, "frog":frogButton, "ok":reminderBubbleButton]
+    }
+}
+#endif

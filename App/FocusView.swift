@@ -414,7 +414,9 @@ final class FocusView: FlippedView {
                                color: p.secondaryText, size: 10.2, weight: .regular)
             }
         }
+        #if !WINDOWS_ART
         (statsText as NSString).draw(at: CGPoint(x: r.maxX - statsSize.width, y: footY + 1), withAttributes: statsAttrs)
+        #endif
     }
 
     private func cycleBoundTodo() {
@@ -701,3 +703,14 @@ private final class FocusDialView: FlippedView {
                                    withAttributes: subAttrs)
     }
 }
+
+#if WINDOWS_ART
+extension FocusView {
+    var exportControls: [String:NSView] {
+        var controls: [String:NSView] = ["dial":dialView, "minus":minusButton, "plus":plusButton,
+            "task":bindTodoButton, "start":primaryButton, "stop":secondaryButton, "flow":overtimeSwitch]
+        for (m,b) in zip(FocusTimer.presets,presetButtons) { controls[String(m)] = b }
+        return controls
+    }
+}
+#endif

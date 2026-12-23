@@ -686,3 +686,13 @@ private final class CollapsedNotchOverlay: FlippedView {
         cg.restoreGState()
     }
 }
+
+#if WINDOWS_ART
+extension NotchContainerView {
+    var exportHeader: NSView { expandedHost }
+    var exportNavigation: [String:NSView] {
+        ["focus":focusNavButton, "tasks":todoNavButton, "reminders":remindersNavButton,
+         "music":musicNavButton, "home":backRoomButton, "settings":settingsNavButton, "clock":focusClock]
+    }
+}
+#endif

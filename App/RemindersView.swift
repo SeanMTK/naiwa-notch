@@ -533,3 +533,15 @@ private final class ReminderIntervalDialView: FlippedView {
         str.draw(at: CGPoint(x: center.x - ns.width / 2, y: center.y - ns.height / 2), withAttributes: numAttrs)
     }
 }
+
+#if WINDOWS_ART
+extension RemindersView {
+    func exportSelection(_ kind: ReminderKind) { selectKind(kind) }
+    var exportControls: [String:NSView] {
+        var controls: [String:NSView] = ["water":waterCard, "move":exerciseCard, "dial":dialView,
+            "minus":minusButton, "plus":plusButton, "preview":previewButton]
+        for (m,b) in zip(ReminderManager.presets,presetButtons) { controls[String(m)] = b }
+        return controls
+    }
+}
+#endif

@@ -932,3 +932,19 @@ final class UpdatePane: FlippedView {
         NSWorkspace.shared.open(URL(string: "https://github.com/xuyanggao81-gif/naiwa-notch/releases")!)
     }
 }
+
+#if WINDOWS_ART
+extension SettingsView {
+    var exportSidebar: NSView { sidebar }
+    var exportGeneral: NSView { generalPane }
+    var exportPreferences: [String:NSView] { generalPane.exportPreferences }
+}
+extension GeneralSettingsPane {
+    var exportPreferences: [String:NSView] {
+        ["dark":darkCard, "light":roomCard, "flow":overtimeSwitch, "pin":pinSwitch,
+         "hover":hoverSwitch, "shortcut":shortcutButton, "zh":languageButtons[.simplifiedChinese]!,
+         "en":languageButtons[.english]!, "512":sizeButtons[.compact]!, "560":sizeButtons[.regular]!,
+         "640":sizeButtons[.large]!, "hidden":collapsedStyleButtons[.hidden]!, "head":collapsedStyleButtons[.floatingHead]!]
+    }
+}
+#endif

@@ -177,3 +177,15 @@ final class IdleSettingsView: FlippedView {
         label(tr("点床可提前叫醒。久置演出按 Esc 退出。", "Click the bed to wake Naifrog. Press Esc to dismiss idle alerts."),14,149,10.5,true)
     }
 }
+
+#if WINDOWS_ART
+extension IdleSettingsView {
+    var exportControls: [String:NSView] {
+        var controls: [String:NSView] = ["preview":preview, "minus":buttons[5], "plus":buttons[6]]
+        for (name,v) in zip(["idle","typing","quiet","mute","sleep"], switches) { controls[name] = v }
+        for (name,v) in zip(["minutes","bed","wake"], fields) { controls[name] = v }
+        for (m,b) in zip(presets,buttons) { controls[String(m)] = b }
+        return controls
+    }
+}
+#endif

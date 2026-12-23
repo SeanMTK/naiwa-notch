@@ -11,11 +11,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash Scripts/windows-art.sh
+      - uses: actions/cache@v4
+        id: art
+        with:
+          path: build/Scenes
+          key: scenes-v3-${{ hashFiles('App/*.swift', 'Core/*.swift', 'Scripts/Windows*.swift', 'Scripts/windows-art.sh', 'Art/**') }}
+      - if: steps.art.outputs.cache-hit != 'true'
+        run: bash Scripts/windows-art.sh
+      - run: cd build/Scenes && zip -q -0 ../scenes.zip *
       - uses: actions/upload-artifact@v4
         with:
           name: scenes
-          path: build/Scenes
+          path: build/scenes.zip
           retention-days: 1
   windows:
     needs: scenes
@@ -28,11 +35,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: scenes
-          path: build/Scenes
+          path: build
+      - run: |
+          New-Item -ItemType Directory -Force build/Scenes
+          tar -xf build/scenes.zip -C build/Scenes
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
       - run: ./Windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previews
+          path: build/previews
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: windows

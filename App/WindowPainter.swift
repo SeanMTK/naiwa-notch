@@ -431,3 +431,9 @@ final class WindowPainter {
         ctx.restoreGState()
     }
 }
+
+#if WINDOWS_ART
+extension WindowPainter {
+    func exportTime(_ t: Double) { time = t }
+}
+#endif

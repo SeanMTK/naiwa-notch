@@ -11,7 +11,9 @@ import AppKit
         let head = NSBitmapImageRep(data: art.head.tiffRepresentation!)!
         try head.representation(using:.png, properties:[:])!.write(to: root.appendingPathComponent("head.png"))
         let metrics = NotchMetrics(screenFrame: CGRect(x:0,y:0,width:1440,height:900), centerX:720,
-                                   camera:CGSize(width:190,height:32),roomSize:.regular)
+                                   camera:CGSize(width:190,height:32),roomSize:.regular,hasPhysicalNotch:false)
+        try WindowsControls(root:root).export(art:art,metrics:metrics)
+        if CommandLine.arguments.contains("--controls") { return }
         let room = RoomCanvas(metrics:metrics, artwork:art)
         let gap = room.roomLayout.gapUnits
         let w = 560, h = 204
@@ -23,6 +25,14 @@ import AppKit
             func sprite(_ name:String, _ pose:WanderPose) throws {
                 let rep = NSBitmapImageRep(cgImage:painter.roamingSprite(pose))
                 try rep.representation(using:.png,properties:[:])!.write(to:root.appendingPathComponent("roam"+name+".png"))
+            }
+            try RainAmbienceController.synthesizeRainWAV().write(to:root.appendingPathComponent("rain.wav"))
+            for (name,action,gesture) in [("stretch",RoamAction.stretch,WanderPose.Gesture.fullStretch),
+                                          ("yawn",.yawn,.yawn),("peek",.peek,.peek)] {
+                let pose = RoamMotion(action,from:786+gap+384,gap:gap)
+                for i in 0..<Int(round((pose.duration-pose.arrival)*20)) {
+                    try sprite(name+String(i),WanderPose(gesture,Double(i)/20))
+                }
             }
             for i in 0..<92 { try sprite("idle\(i)",WanderPose(.idle,Double(i)/20)) }
             for i in 0..<63 { try sprite("window\(i)",WanderPose(.window,4.79+Double(i)/20)) }
@@ -90,15 +100,37 @@ import AppKit
                 room.onStage = false
                 let skies: [WindowScene.Sky] = [.clear,.cloud,.rain,.snow,.storm]
                 for (j, sky) in skies.enumerated() {
-                    for night in [false,true] {
-                        room.windowPainter.setScene(.init(light:night ? .night : .day, sky:sky))
+                    for (suffix,light) in [("d",WindowScene.Light.day),("n",.night),("a",.dawn),("e",.dusk)] {
+                        room.windowPainter.setScene(.init(light:light, sky:sky))
                         base = []
-                        try render("sky\(j)" + (night ? "n" : "d"))
+                        let key = "sky\(j)" + suffix
+                        try render(key)
+                        for i in 1..<24 {
+                            room.windowPainter.exportTime(Double(i)/(j >= 2 ? 8 : 2))
+                            try render(key+"-"+String(i))
+                        }
+                        room.windowPainter.exportTime(0)
                     }
                 }
                 room.windowPainter.setScene(.init(light: dark ? .night : .day, sky:.clear))
                 base = []
                 try render("")
+            }
+            let locale = AppLanguage.current == .english ? "en" : "zh"
+            for (name,kind) in [("water",ReminderKind.water),("move",.exercise)] {
+                room.reminderConfirmation = .init(kind:kind,elapsed:1,dismissElapsed:nil)
+                try render(locale+"ok"+name)
+            }
+            room.reminderConfirmation = nil
+            if AppLanguage.current != .english {
+                room.musicState = false
+                try render("paused")
+                room.musicState = true
+                for i in 0..<56 {
+                    room.exportBeat(Double(i)*60/104/14)
+                    try render("beat"+String(i))
+                }
+                room.musicState = nil
             }
             // Chair transitions and prop handling depend on the furniture artwork.
             for (action,name) in [(RoamAction.leaving,"leave"),(.returning,"return"),(.water,"sip"),(.exercise,"lift")] {
@@ -125,27 +157,37 @@ import AppKit
                     try render("tuck" + String(i))
                 }
             }
-            room.bedtimeSleep = .init(stage:.sleepLoop,time:2,sleepClock:2,gapUnits:gap)
-            try render("sleep")
-            room.bedtimeSleep = nil
-            for i in 0..<120 {
-                room.waterBreak = WaterBreak(at:Double(i)/12)
-                try render("water\(i)")
-            }
-            room.waterBreak = nil
-            let duration = DumbbellFly(at:0,gapUnits:gap).duration
-            for i in 0..<168 {
-                let pose = DumbbellFly(at:Double(i)*duration/168,gapUnits:gap)
-                room.dumbbellFly = pose
+            let bed = BedtimeSleep(stage:.goToBed,time:0,gapUnits:gap)
+            let times = ["water":WaterBreak.duration,"move":DumbbellFly(at:0,gapUnits:gap).duration,
+                         "jump":FocusCelebrationState.duration,"bed":bed.goToBedDuration,
+                         "wake":bed.wakeUpDuration,"disturbed":BedtimeSleep(stage:.wakeUpToChair,time:0,disturbedWake:true,gapUnits:gap).wakeUpDuration,
+                         "sleep":10.4]
+            try JSONEncoder().encode(times).write(to:root.appendingPathComponent("times.json"))
+            for (key,seconds) in times {
                 let en = AppLanguage.current == .english
-                if !en || pose.bubbleState.alpha > 0.01 { try render((en ? "en" : "") + "move\(i)") }
+                if en && key != "move" { continue }
+                let rate = key == "sleep" ? 10.0 : 24.0
+                for i in 0..<Int(ceil(seconds*rate)) {
+                    let t = Double(i)/rate
+                    switch key {
+                    case "bed": room.bedtimeSleep = .init(stage:.goToBed,time:t,gapUnits:gap)
+                    case "wake","disturbed":
+                        room.bedtimeSleep = .init(stage:.wakeUpToChair,time:t,disturbedWake:key == "disturbed",gapUnits:gap)
+                    case "sleep": room.bedtimeSleep = .init(stage:.sleepLoop,time:t,sleepClock:t,gapUnits:gap)
+                    case "water": room.waterBreak = WaterBreak(at:t)
+                    case "move":
+                        let pose = DumbbellFly(at:t,gapUnits:gap)
+                        if en && pose.bubbleState.alpha <= 0.01 { continue }
+                        room.dumbbellFly = pose
+                    default: room.focusCelebration = .init(time:t,label:"")
+                    }
+                    try render((en ? "en" : "") + key + String(i))
+                }
+                room.bedtimeSleep = nil
+                room.waterBreak = nil
+                room.dumbbellFly = nil
+                room.focusCelebration = nil
             }
-            room.dumbbellFly = nil
-            for i in 0..<63 {
-                room.focusCelebration = .init(time: Double(i)/12,label:"✦")
-                try render("jump\(i)")
-            }
-            room.focusCelebration = nil
         }
     }
 }

@@ -96,6 +96,7 @@ final class CalendarBridge {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        #if !WINDOWS_ART
         refreshAuthorizationAndEvents()
         observer = NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged,
@@ -109,6 +110,7 @@ final class CalendarBridge {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshAuthorizationAndEvents() }
         }
+        #endif
     }
 
     deinit {
