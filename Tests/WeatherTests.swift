@@ -63,6 +63,34 @@ struct WeatherTests {
         precondition(offline.display(at: tomorrow).scene == WindowScene.local(at: tomorrow))
         offline.choose(nil)
         precondition(offline.display(at: now).needsCity && !offline.display(at: now).showHint)
-        print("PASS hourly decode, sunrise/sunset, night rain/snow, offline cache, expiry, modes, privacy and hint state")
+
+        // Rain white noise preferences, state rules & original procedural WAV synthesis
+        let rainSuite = "test.rain.\(UUID().uuidString)"
+        let rainDefaults = UserDefaults(suiteName: rainSuite)!
+        defer { rainDefaults.removePersistentDomain(forName: rainSuite) }
+        let rain = RainAmbienceController(defaults: rainDefaults)
+        rain.audioEnabled = false
+        defer { rain.stopImmediate() }
+        precondition(!rain.preferences.enabled && abs(rain.preferences.volume - 0.45) < 0.001)
+        rain.update(scene: WindowScene(light: .day, sky: .rain))
+        precondition(!rain.shouldPlay)
+        rain.setEnabled(true)
+        precondition(rain.shouldPlay)
+        rain.update(scene: WindowScene(light: .night, sky: .storm))
+        precondition(rain.shouldPlay)
+        rain.update(scene: WindowScene(light: .day, sky: .clear))
+        precondition(!rain.shouldPlay)
+        rain.update(scene: WindowScene(light: .day, sky: .rain))
+        rain.setSuspended(true)
+        precondition(!rain.shouldPlay)
+        rain.setSuspended(false)
+        precondition(rain.shouldPlay)
+        rain.setVolume(0.72)
+        let reloadedRain = RainNoisePreferences.load(from: rainDefaults)
+        precondition(reloadedRain.enabled && abs(reloadedRain.volume - 0.72) < 0.001)
+        let wav = RainAmbienceController.synthesizeRainWAV(duration: 1.0, sampleRate: 12000)
+        precondition(wav.count == 44 + 12000 * 4 && String(data: wav.prefix(4), encoding: .ascii) == "RIFF")
+
+        print("PASS hourly decode, sunrise/sunset, night rain/snow, offline cache, modes, rain ambience and hint state")
     }
 }

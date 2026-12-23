@@ -52,6 +52,25 @@ partial class Room
         SetSeat(false);
     }
 
+    void SettleVisit()
+    {
+        if (CanAsk) return;
+        switch (visit)
+        {
+            case Visit.Return:
+                ResetSeat();
+                break;
+            case Visit.Bed:
+                SleepNow(true);
+                break;
+            default:
+                frogX = destination;
+                VisitPlace(Visit.Rest);
+                motionClock.Reset();
+                break;
+        }
+    }
+
     void VisitPlace(Visit next)
     {
         if (next == Visit.Leave) SetSeat(true);

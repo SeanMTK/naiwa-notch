@@ -61,6 +61,17 @@ import AppKit
                 _ = session.advance(30)
                 precondition(session.motion?.action == .wait && session.position == target)
             }
+            // Task 3: new independent free roam actions (.stretch, .yawn, .peek) pause cleanly when hidden & finish into .wait.
+            for act in [RoamAction.stretch, .yawn, .peek] {
+                session.start(act, gap:gap)
+                precondition(session.away && session.enabled && !session.isTransitioning)
+                _ = session.advance(1.5)
+                let savedPos = session.position
+                let savedTime = session.time
+                precondition(session.settle() == nil && session.motion?.action == act && session.position == savedPos && session.time == savedTime)
+                _ = session.advance(20)
+                precondition(session.motion?.action == .wait && (5...15).contains(session.motion!.duration))
+            }
             session.start(.returning, gap:gap)
             _ = session.advance(session.motion!.duration-0.01)
             precondition(session.away && !session.enabled)
@@ -69,6 +80,34 @@ import AppKit
             session.start(.bed, gap:gap)
             precondition(session.motion?.target == BedtimeSleep.bedStandX)
             precondition(session.advance(40) == .bed && !session.away)
+            // Committed transitions settle immediately when hidden; ordinary free roam pauses in place.
+            session.start(.leaving, gap:gap)
+            precondition(session.isTransitioning)
+            precondition(session.settle() == nil && session.away && session.enabled && session.motion?.action == .wait)
+            session.start(.walk, gap:gap)
+            _ = session.advance(0.9)
+            let walkPos = session.position
+            let walkTime = session.time
+            session.ask()
+            precondition(!session.isTransitioning)
+            precondition(session.settle() == nil && session.away && session.question == nil)
+            precondition(session.motion?.action == .walk && session.position == walkPos && session.time == walkTime)
+            session.start(.water, gap:gap)
+            precondition(session.isTransitioning)
+            precondition(session.settle() == nil && session.away && session.enabled && session.position == chair - 210)
+            session.start(.exercise, gap:gap)
+            precondition(session.isTransitioning)
+            precondition(session.settle() == nil && session.away && session.enabled && session.position == DumbbellFly.rackCenterX)
+            session.start(.returning, gap:gap)
+            _ = session.advance(0.4)
+            precondition(session.isTransitioning)
+            precondition(session.settle() == .returning && !session.away && session.enabled && session.position == nil)
+            session.start(.leaving, gap:gap)
+            _ = session.settle()
+            session.start(.bed, gap:gap)
+            _ = session.advance(0.4)
+            precondition(session.isTransitioning)
+            precondition(session.settle() == .bed && !session.away && session.enabled && session.position == nil)
             for action in RoamAction.allCases {
                 for origin in [308.0,345,646.5,850,chair] {
                     let route = RoamMotion(action, from:origin, gap:gap)
@@ -86,9 +125,16 @@ import AppKit
                 }
             }
         }
-        for previous in [RoamAction.walk, .window, .idle] {
+        let weights = RoamAction.randomWeights
+        precondition(weights.reduce(0) { $0 + $1.1 } == 100)
+        precondition(weights.map(\.0) == [.walk, .window, .idle, .stretch, .yawn, .peek])
+        precondition(weights.map(\.1) == [30, 25, 20, 10, 10, 5])
+        precondition(WanderPose(.fullStretch, 1.9).bellyPush > 0.7 && WanderPose(.fullStretch, 1.9).happyEyes > 0.8)
+        precondition(WanderPose(.yawn, 2.0).mouthOpen > 0.7 && WanderPose(.yawn, 2.0).coverMouth > 0.7 && WanderPose(.yawn, 4.0).rubEye > 0.7)
+        precondition(WanderPose(.peek, 1.2).gaze > 0.8 && WanderPose(.peek, 3.0).tilt > 0.15)
+        for previous in [RoamAction.walk, .window, .idle, .stretch, .yawn, .peek] {
             for _ in 0..<200 { precondition(RoamAction.random(excluding:previous) != previous) }
         }
-        print("PASS free roam paths, handoffs, no repeats, idle suspension and timer reset")
+        print("PASS free roam paths, stretch/yawn/peek gestures, weights, handoffs, no repeats, idle suspension and timer reset")
     }
 }

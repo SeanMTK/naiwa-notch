@@ -14,6 +14,7 @@ final class FrogPainter {
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     private let sprite: CGImage
     var darkHardware = false
+    var wearingHeadphones = false
     private let dumbbell: CGImage
     private let armMask: CGPath
     private let legMask: CGPath
@@ -95,6 +96,9 @@ final class FrogPainter {
             ink.fill(mouth.boundingBox)
             oval(in: ink, h.x, y + 19, 13, 7, 0xfa8670)
             ink.restoreGState()
+            if wearingHeadphones {
+                drawHeadphones(in: ink, head: h, facing: 0, rear: 0, tilt: 0)
+            }
         } else {
             drawFrog(hop)
         }
@@ -463,6 +467,9 @@ final class FrogPainter {
         drawLimb(in: ink, root: farLeg.root, angle: farLeg.angle, reflected: far > 0, arm: false, depth: depth)
         drawTorso(in: ink, head: pose.head, hip: pose.hip, d: pose.facing, bellyAlpha: 1)
         drawWaterFace(pose)
+        if wearingHeadphones {
+            drawHeadphones(in: ink, head: pose.head, facing: pose.facing, rear: 0, tilt: 0)
+        }
         // At the front of a turn both shoulders and thighs are visible.
         // Bring the far pair forward before the drawing order changes.
         if depth < 0.55 {
@@ -496,12 +503,18 @@ final class FrogPainter {
             drawLimb(in: fullInk, root: legL.root, angle: legL.angle, reflected: legL.reflected, arm: false, depth: 0)
             drawLimb(in: fullInk, root: legR.root, angle: legR.angle, reflected: legR.reflected, arm: false, depth: 0)
             drawTorso(in: fullInk, head: pose.head, hip: pose.hip, d: pose.facing, bellyAlpha: bellyAlpha)
+            if wearingHeadphones {
+                drawHeadphones(in: fullInk, head: pose.head, facing: pose.facing, rear: max(0, -pose.front), tilt: 0)
+            }
         } else if pose.front > 0.35 {
             // Front view (standing lateral raises): dumbbells sandwich cleanly beneath their gripping paws.
             drawLimb(in: fullInk, root: legL.root, angle: legL.angle, reflected: legL.reflected, arm: false, depth: 0)
             drawLimb(in: fullInk, root: legR.root, angle: legR.angle, reflected: legR.reflected, arm: false, depth: 0)
             drawTorso(in: fullInk, head: pose.head, hip: pose.hip, d: pose.facing, bellyAlpha: bellyAlpha)
             drawFlyFace(pose)
+            if wearingHeadphones {
+                drawHeadphones(in: fullInk, head: pose.head, facing: pose.facing, rear: 0, tilt: 0)
+            }
             drawDumbbell(in: fullInk, pose: pose, side: -1)
             drawLimb(in: fullInk, root: armL.root, angle: armL.angle, reflected: armL.reflected, arm: true, depth: 0)
             drawDumbbell(in: fullInk, pose: pose, side: 1)
@@ -520,6 +533,9 @@ final class FrogPainter {
             drawLimb(in: fullInk, root: farLeg.root, angle: farLeg.angle, reflected: farLeg.reflected, arm: false, depth: depthAmt)
             drawTorso(in: fullInk, head: pose.head, hip: pose.hip, d: pose.facing, bellyAlpha: bellyAlpha)
             drawFlyFace(pose)
+            if wearingHeadphones {
+                drawHeadphones(in: fullInk, head: pose.head, facing: pose.facing, rear: max(0, -pose.front), tilt: 0)
+            }
             if depthAmt < 0.55 && pose.front > 0 {
                 fullInk.saveGState()
                 fullInk.setAlpha(1 - depthAmt / 0.55)
@@ -534,13 +550,13 @@ final class FrogPainter {
         }
     }
 
-    private func drawTorso(in ctx: CGContext, head: CGPoint, hip: CGPoint, d: CGFloat, bellyAlpha: CGFloat) {
+    private func drawTorso(in ctx: CGContext, head: CGPoint, hip: CGPoint, d: CGFloat, bellyAlpha: CGFloat, bellyPush: CGFloat = 0) {
         let body = CGMutablePath()
         body.move(to: CGPoint(x: head.x, y: head.y - 44))
         for side: CGFloat in [1, -1] {
             let crown = CGPoint(x: head.x, y: head.y - 44)
             let cheek = CGPoint(x: head.x + 43 * side, y: head.y + 3)
-            let flank = CGPoint(x: hip.x + 64 * side + 3 * d, y: hip.y - 34)
+            let flank = CGPoint(x: hip.x + (64 + bellyPush * 5.5) * side + 3 * d, y: hip.y - 34)
             let base = CGPoint(x: hip.x, y: hip.y + 17)
             let brow = CGPoint(x: head.x + 28 * side, y: crown.y)
             let temple = CGPoint(x: cheek.x - 2 * side, y: head.y - 25)
@@ -572,7 +588,71 @@ final class FrogPainter {
         }
         oval(in: ctx, head.x, head.y, 41, 41, 0xf9be46)
         if bellyAlpha > 0.01 {
-            oval(in: ctx, hip.x + 43 * d, hip.y - 38, 35, 38, 0xffdbab, alpha: bellyAlpha)
+            oval(in: ctx, hip.x + 43 * d, hip.y - 38 - bellyPush * 3, 35 + bellyPush * 5.2, 38 + bellyPush * 3.8, 0xffdbab, alpha: bellyAlpha)
+        }
+        ctx.restoreGState()
+    }
+
+    /// Draws the signature coral-orange & cream headphones matching MusicHeadView (#FAE9CE band, #FF9863 earcups, #573529 outline).
+    func drawHeadphones(in ctx: CGContext, head: CGPoint, facing: CGFloat, rear: CGFloat, tilt: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: head.x, y: head.y)
+        ctx.rotate(by: tilt)
+        let profile = abs(facing)
+        let dir: CGFloat = facing >= 0 ? 1 : -1
+
+        func strokeArc(_ path: CGPath, width: CGFloat, hex: Int, alpha: CGFloat = 1) {
+            ctx.setStrokeColor(red: CGFloat(hex >> 16) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+                               blue: CGFloat(hex & 255) / 255, alpha: alpha)
+            ctx.setLineWidth(width)
+            ctx.setLineCap(.round)
+            ctx.addPath(path)
+            ctx.strokePath()
+        }
+        func drawCup(cx: CGFloat, cy: CGFloat, w: CGFloat, h: CGFloat) {
+            let rect = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
+            color(in: ctx, 0x573529)
+            ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerWidth: w * 0.45, cornerHeight: w * 0.45, transform: nil))
+            ctx.fillPath()
+            color(in: ctx, 0xFF9863)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: w * 0.4, cornerHeight: w * 0.4, transform: nil))
+            ctx.fillPath()
+            color(in: ctx, 0xFFC6A0)
+            ctx.fill(CGRect(x: rect.minX + 3, y: rect.minY + 5, width: max(3, w * 0.24), height: max(6, h * 0.44)))
+        }
+
+        if profile > 0.65 && rear < 0.35 {
+            // Side profile (e.g., seated/walking left or right): single prominent near earcup + curving over-crown headband
+            let earX = -dir * 16 * profile
+            let earY: CGFloat = -11
+            let band = CGMutablePath()
+            band.move(to: CGPoint(x: earX, y: earY - 4))
+            band.addCurve(to: CGPoint(x: dir * 6, y: -47),
+                          control1: CGPoint(x: earX - dir * 8, y: -36),
+                          control2: CGPoint(x: -dir * 10, y: -51))
+            band.addCurve(to: CGPoint(x: dir * 15, y: -44),
+                          control1: CGPoint(x: dir * 10, y: -47),
+                          control2: CGPoint(x: dir * 13, y: -45))
+            strokeArc(band, width: 11, hex: 0x573529)
+            strokeArc(band, width: 6.2, hex: 0xFAE9CE)
+            drawCup(cx: earX, cy: earY, w: 22, h: 30)
+        } else {
+            // Front, 3/4, or back view: full over-head arch + both earcups scaled cleanly by perspective
+            let span: CGFloat = 43 - 12 * profile
+            let earY: CGFloat = -8
+            let band = CGMutablePath()
+            band.move(to: CGPoint(x: -span, y: earY))
+            band.addCurve(to: CGPoint(x: span, y: earY),
+                          control1: CGPoint(x: -span - 2, y: -62),
+                          control2: CGPoint(x: span + 2, y: -62))
+            strokeArc(band, width: 10.5, hex: 0x573529)
+            strokeArc(band, width: 6.0, hex: 0xFAE9CE)
+            let cupW: CGFloat = 15 + 6 * profile
+            let cupH: CGFloat = 28
+            for s: CGFloat in [-1, 1] {
+                let cx = s * span - facing * 8
+                drawCup(cx: cx, cy: earY, w: cupW, h: cupH)
+            }
         }
         ctx.restoreGState()
     }
@@ -883,33 +963,56 @@ extension FrogPainter {
         let depth = abs(a)
         let h = CGPoint(x: 255 + p.lean * 0.28, y: WaterBreak.floorY - 7 - WaterBreak.legLength + p.dip - p.heel)
         let hd = CGPoint(x: h.x + p.lean - 9 * p.up * p.rear, y: h.y - 98 + 3.6 * p.breath - 8 * p.lift - 5 * p.up)
-        oval(in: ink, 255, WaterBreak.floorY + 1, 66 - p.heel * 0.6, 8, 0x3c2416, alpha: 0.23)
+        oval(in: ink, 255, WaterBreak.floorY + 1, 66 - p.heel * 0.6 + p.dip * 0.25, 8, 0x3c2416, alpha: 0.23)
         func leg(_ i: Int) {
             let s = i == 0 ? -1.0 : 1.0
             let x = 255 + s * (3 + 18 * (1 - depth))
-            let angle = acos(p.feet[i] / WaterBreak.legLength)
+            let footOffset = p.feet[i] != 0 ? p.feet[i] : (p.bellyPush > 0 || p.dip > 8 ? p.dip * 0.22 * s : 0)
+            let clamped = max(-WaterBreak.legLength * 0.9, min(WaterBreak.legLength * 0.9, footOffset))
+            let angle = acos(clamped / WaterBreak.legLength)
             let y = WaterBreak.floorY - 7 - p.rise[i] - sin(angle) * WaterBreak.legLength
             drawLimb(
-                in: ink, root: CGPoint(x: x, y: y - p.heel * 0.10), angle: angle, reflected: s > 0, arm: false,
+                in: ink, root: CGPoint(x: x, y: y - p.heel * 0.14), angle: angle, reflected: s > 0, arm: false,
                 depth: i == 0 ? depth : 0)
         }
         func arm(_ i: Int) {
             let s = i == 0 ? -1.0 : 1.0
             let visor = i == 0 ? p.shadeEyes : 0.0
-            let ax = h.x + s * (48 - 24 * depth) + p.lean * 0.38 + 6 * visor
-            let ay = h.y - 60 + 1.6 * p.breath - 8 * p.lift - 8 * visor
+            var ax = h.x + s * (48 - 24 * depth) + p.lean * 0.38 + 6 * visor
+            var ay = h.y - 60 + 1.6 * p.breath - 8 * p.lift - 8 * visor
             let rest = 0.18 + 0.035 * p.breath + 0.20 * p.rear
-            let delta = rest * (1 - depth) + 2.49 * p.lift
-            let restAngle = Double.pi / 2 - s * delta + depth * (0.16 - s * 0.48 * p.armSwing)
-            let angle = restAngle + (4.42 - restAngle) * visor
+            let delta = rest * (1 - depth) + (p.bellyPush > 0.01 ? 2.38 : 2.49) * p.lift
+            let restAngle = Double.pi / 2 - s * delta + depth * (0.16 - s * 0.48 * p.armSwing) + p.stretchSway * 1.4
+            var angle = restAngle + (4.42 - restAngle) * visor
+            var reflected = s > 0
+            if i == 1 && p.coverMouth > 0.01 {
+                let w = CGFloat(p.coverMouth)
+                let mouthWorld = CGPoint(x: hd.x + CGFloat(41 * a + 6), y: hd.y + CGFloat(7 - 4 * p.up))
+                let shTarget = CGPoint(x: h.x + 36, y: h.y - 54)
+                ax += (shTarget.x - ax) * w
+                ay += (shTarget.y - ay) * w
+                let aim = Double(atan2(mouthWorld.y - ay, mouthWorld.x - ax)) + 0.05 * sin(p.breath * 2)
+                angle += (aim - angle) * p.coverMouth
+                if p.coverMouth > 0.45 { reflected = false }
+            }
+            if i == 0 && p.rubEye > 0.01 {
+                let w = CGFloat(p.rubEye)
+                let eyeTarget = CGPoint(x: hd.x + CGFloat(-16 + 4.0 * cos(p.rubPhase)), y: hd.y + CGFloat(-14 + 3.2 * sin(p.rubPhase)))
+                let shTarget = CGPoint(x: h.x - 36, y: h.y - 58)
+                ax += (shTarget.x - ax) * w
+                ay += (shTarget.y - ay) * w
+                let aim = Double(atan2(eyeTarget.y - ay, eyeTarget.x - ax))
+                angle += (aim - angle) * p.rubEye
+                if p.rubEye > 0.45 { reflected = true }
+            }
             drawLimb(
-                in: ink, root: CGPoint(x: ax, y: ay), angle: angle, reflected: s > 0, arm: true,
+                in: ink, root: CGPoint(x: ax, y: ay), angle: angle, reflected: reflected, arm: true,
                 depth: i == 0 ? depth : 0)
         }
         leg(0)
         if depth > 0.48 { arm(0) }
         leg(1)
-        drawTorso(in: ink, head: hd, hip: h, d: a, bellyAlpha: 1 - easeSeat(0, 0.55, p.rear))
+        drawTorso(in: ink, head: hd, hip: h, d: a, bellyAlpha: 1 - easeSeat(0, 0.55, p.rear), bellyPush: CGFloat(p.bellyPush))
         if p.rear > 0.22 {
             oval(in: ink, hd.x - 12, hd.y - 32, 13, 3.6, 0xffda7c, alpha: 0.68 * p.rear)
             let m = easeSeat(0.22, 0.98, p.rear)
@@ -929,29 +1032,74 @@ extension FrogPainter {
                 if k < 0.05 { continue }
                 let x = s * 21 * (1 - 0.44 * depth) + d * 29
                 let y = -16.0 - 7 * p.up
-                if pupil > 0.19 {
+                if p.happyEyes > 0.72 {
+                    oval(in: ink, x, y, 14 * k, 12.5, 0x799b32, alpha: 0.72)
+                    let arc = CGMutablePath()
+                    arc.move(to: CGPoint(x: x - 10 * k, y: y + 2))
+                    arc.addQuadCurve(to: CGPoint(x: x + 10 * k, y: y + 2), control: CGPoint(x: x, y: y - 7))
+                    ink.setStrokeColor(red: 0x56 / 255.0, green: 0x33 / 255.0, blue: 0x12 / 255.0, alpha: 1)
+                    ink.setLineWidth(3.6)
+                    ink.addPath(arc)
+                    ink.strokePath()
+                } else if pupil > 0.19 {
                     oval(in: ink, x, y, 15 * k, 15 * pupil, 0x799b32)
                     oval(in: ink, x, y - 1, 13.5 * k, 12 * pupil, 0x8cae43)
-                    let vx = x + (2 * d + p.gaze * 4) * k
-                    oval(in: ink, vx, y - 2 * p.up, 8.1 * k, 9.4 * pupil, 0x302012)
-                    oval(in: ink, vx - 2 * k, y - 3 - 2 * p.up, 2.2 * k, 2.4 * pupil, 0xffedb6)
+                    let vx = x + (2 * d + p.gaze * 4.6) * k
+                    let vy = y - 2 * p.up + p.gazeY * 4.0
+                    oval(in: ink, vx, vy, 8.1 * k, 9.4 * pupil, 0x302012)
+                    oval(in: ink, vx - 2 * k, vy - 3, 2.2 * k, 2.4 * pupil, 0xffedb6)
+                    if p.sleepyLid > 0.08 {
+                        let lidDrop = 3 + 17 * p.sleepyLid
+                        ink.saveGState()
+                        ink.clip(to: CGRect(x: x - 16 * k, y: y - 17, width: 32 * k, height: lidDrop))
+                        oval(in: ink, x, y, 16 * k, 16, 0xf9be46)
+                        ink.restoreGState()
+                        line(in: ink, CGPoint(x: x - 11.5 * k, y: y - 17 + lidDrop),
+                             CGPoint(x: x + 11.5 * k, y: y - 17 + lidDrop), width: 2.8,
+                             color: 0x654016, alpha: min(1, p.sleepyLid * 1.8))
+                    }
                 } else {
+                    if p.sleepyLid > 0.05 || p.mouthOpen > 0.1 {
+                        oval(in: ink, x, y, 13.5 * k, 11.5, 0x799b32, alpha: 0.62)
+                    }
                     line(
                         in: ink, CGPoint(x: x - 10 * k, y: y + 1), CGPoint(x: x + 10 * k, y: y + 1), width: 4,
                         color: 0x654016)
                 }
-                if depth < 0.72 { oval(in: ink, x + s * 6, y + 18, 6, 2.7, 0xf49352, alpha: 0.58) }
+                if depth < 0.72 { oval(in: ink, x + s * 6, y + 18, 6, 2.7, 0xf49352, alpha: 0.58 + 0.25 * p.blush) }
+                if p.tearAlpha > 0.05 && s > 0 {
+                    oval(in: ink, x + 9 * k, y + 9, 3.2, 3.8, 0x7ad0f0, alpha: p.tearAlpha)
+                    oval(in: ink, x + 8.2 * k, y + 8, 1.2, 1.5, 0xf5feff, alpha: p.tearAlpha)
+                }
             }
             if p.rear < 0.46 {
                 let mx = 41 * d
                 let my = 7 - 9 * depth - 4 * p.up
                 oval(in: ink, mx, my, 10, 6.5, 0xf9be46)
-                line(in: ink, CGPoint(x: mx - 8, y: my), CGPoint(x: mx + 8, y: my), width: 3.1, color: 0x663a13)
-                line(
-                    in: ink, CGPoint(x: mx + 8, y: my), CGPoint(x: mx + 10, y: my - 2), width: 2.8, color: 0x663a13
-                )
+                if p.mouthOpen > 0.14 {
+                    let rx = 4.5 + 8.5 * p.mouthOpen
+                    let ry = 4.0 + 11.0 * p.mouthOpen
+                    oval(in: ink, mx, my + 3 * p.mouthOpen, rx, ry, 0x5c2c12)
+                    oval(in: ink, mx, my + 5.5 * p.mouthOpen, rx * 0.62, ry * 0.56, 0xeb7b68)
+                } else if p.smile > 0.15 {
+                    let sm = CGMutablePath()
+                    sm.move(to: CGPoint(x: mx - 9, y: my - 0.5))
+                    sm.addQuadCurve(to: CGPoint(x: mx + 9, y: my - 0.5), control: CGPoint(x: mx, y: my + 6.5 * p.smile))
+                    ink.setStrokeColor(red: 0x66 / 255.0, green: 0x3a / 255.0, blue: 0x13 / 255.0, alpha: 1)
+                    ink.setLineWidth(3.2)
+                    ink.addPath(sm)
+                    ink.strokePath()
+                } else {
+                    line(in: ink, CGPoint(x: mx - 8, y: my), CGPoint(x: mx + 8, y: my), width: 3.1, color: 0x663a13)
+                    line(
+                        in: ink, CGPoint(x: mx + 8, y: my), CGPoint(x: mx + 10, y: my - 2), width: 2.8, color: 0x663a13
+                    )
+                }
             }
             ink.restoreGState()
+        }
+        if wearingHeadphones {
+            drawHeadphones(in: ink, head: hd, facing: CGFloat(a), rear: CGFloat(p.rear), tilt: CGFloat(p.tilt))
         }
         if depth <= 0.48 { arm(0) }
 

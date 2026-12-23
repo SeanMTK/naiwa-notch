@@ -60,6 +60,7 @@ for arch in "${architectures[@]}"; do
     "$project_dir/Core/CalendarBridge.swift" \
     "$project_dir/Core/AgendaScheduler.swift" \
     "$project_dir/Core/WeatherService.swift" \
+    "$project_dir/Core/RainAmbience.swift" \
     "$project_dir/Core/MusicController.swift" \
     "$project_dir/Core/ReminderManager.swift" \
     "$project_dir/App/NotchUIKit.swift" \

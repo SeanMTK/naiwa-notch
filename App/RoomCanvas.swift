@@ -415,8 +415,45 @@ final class RoomCanvas: FlippedView {
         }
     }
 
-    // Reserved for a future seated listening pose. Furniture actions keep their own timing.
-    var isMusicPlaying = false
+    /// `nil` = music stopped (no headphones), `false` = paused (headphones without bob/notes), `true` = playing (headphones + bob + notes).
+    var musicState: Bool? = nil {
+        didSet {
+            guard musicState != oldValue else { return }
+            frog.wearingHeadphones = (musicState != nil)
+            if musicState == true && oldValue != true {
+                musicStartTime = ProcessInfo.processInfo.systemUptime
+            }
+            refreshMusicMotion()
+            needsDisplay = true
+        }
+    }
+    var isMusicPlaying: Bool { musicState == true }
+    private var musicTimer: Timer?
+    private var musicStartTime: TimeInterval = 0
+    private var musicClock: Double = 0
+    private var musicSuspended = false
+
+    func refreshMusicMotion(suspended: Bool? = nil) {
+        if let suspended { musicSuspended = suspended }
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let shouldTick = isInteractive && !musicSuspended && musicState == true && !reduced && bedtimeSleep == nil && !onStage
+        if shouldTick {
+            guard musicTimer == nil else { return }
+            if musicStartTime == 0 { musicStartTime = ProcessInfo.processInfo.systemUptime }
+            let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    self.musicClock = ProcessInfo.processInfo.systemUptime - self.musicStartTime
+                    self.needsDisplay = true
+                }
+            }
+            musicTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        } else {
+            musicTimer?.invalidate()
+            musicTimer = nil
+        }
+    }
     var onWeatherSettings: (() -> Void)?
     var onDismissWeatherHint: (() -> Void)?
     var onWeatherVisibility: ((Bool) -> Void)?
@@ -437,6 +474,7 @@ final class RoomCanvas: FlippedView {
             if oldValue != isInteractive {
                 if !isInteractive { forecastOpen = false }
                 refreshWindowAnimation()
+                refreshMusicMotion()
                 onWeatherVisibility?(isInteractive)
                 updateWeatherVisibility()
             }
@@ -463,6 +501,7 @@ final class RoomCanvas: FlippedView {
     }
     var bedtimeSleep: BedtimeSleep? {
         didSet {
+            refreshMusicMotion()
             syncInteractionButtons()
             needsDisplay = true
         }
@@ -711,6 +750,7 @@ final class RoomCanvas: FlippedView {
     func refreshWindowAnimation(suspended: Bool = false) {
         windowPainter.setVisible(isInteractive && !suspended,
                                  reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        refreshMusicMotion(suspended: suspended)
     }
 
     @objc private func windowTapped() {
@@ -793,7 +833,7 @@ final class RoomCanvas: FlippedView {
     }
 
     var onStage = false {
-        didSet { syncInteractionButtons(); needsDisplay = true }
+        didSet { refreshMusicMotion(); syncInteractionButtons(); needsDisplay = true }
     }
 
     var roomLayout: StudyRoomLayout {
@@ -846,7 +886,9 @@ final class RoomCanvas: FlippedView {
         context.imageInterpolation = .none
 
         let actionFade = focusCelebration?.transition.active ?? waterBreak?.active ?? 0
-        var chairFade: CGFloat = onStage ? (breakoutHop?.active ?? 1) : bedtimeSleep?.active ?? dumbbellFly?.active ?? actionFade
+        let seatedWithMusic = roam == nil && musicState != nil && bedtimeSleep == nil && dumbbellFly == nil
+            && waterBreak == nil && focusCelebration == nil && !onStage
+        var chairFade: CGFloat = onStage ? (breakoutHop?.active ?? 1) : bedtimeSleep?.active ?? dumbbellFly?.active ?? (seatedWithMusic ? 1 : actionFade)
         let geometry = WindowGeometry(layout: layout, cameraHeight: cameraHeight)
         var empty = dumbbellFly?.rackEmpty == true
         if let roam {
@@ -866,12 +908,18 @@ final class RoomCanvas: FlippedView {
                                      unit: geometry.unit)
             }
         }
+        windowPainter.drawDeskLamp(in: context.cgContext, layout: layout, dark: milano != nil)
 
         if (onStage && breakoutHop == nil) || (milano != nil && (bedtimeSleep != nil || dumbbellFly != nil || focusCelebration?.reduced == false)) {
             frog.draw(WaterBreak(at: 0), in: layout)
         }
         if let roam {
-            drawRoam(roam,in:layout)
+            drawRoam(roam, in: layout)
+            if musicState == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+               case let .standing(p) = roam {
+                let noteAnchor = CGPoint(x: p.x - (layout.right.minX - layout.left.minX) / max(0.001, layout.scale), y: 20)
+                drawPixelMusicNotes(in: context.cgContext, layout: layout, origin: noteAnchor, dark: milano != nil)
+            }
         } else if let sleep = bedtimeSleep {
             frog.draw(sleep, in: layout)
         } else if let fly = dumbbellFly {
@@ -880,6 +928,11 @@ final class RoomCanvas: FlippedView {
             frog.drawCelebration(celebration, in: layout)
         } else if let hop = breakoutHop {
             frog.draw(hop, in: layout)
+        } else if seatedWithMusic {
+            let glanceActive = reminderConfirmation != nil || questionAge != nil || agendaGlance > 0.01
+            drawSeatedMusicFrog(in: context.cgContext, layout: layout,
+                                playing: musicState == true && !glanceActive && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                dark: milano != nil)
         } else if !onStage {
             frog.draw(waterBreak ?? WaterBreak(at: 0), in: layout)
         }
@@ -890,6 +943,7 @@ final class RoomCanvas: FlippedView {
         }
         let pane = milano == nil ? geometry.frame : MilanoRoom.window(layout, cameraHeight)
         windowPainter.drawLight(in: bounds, layout: layout, pane: pane, context: context.cgContext, dark: milano != nil)
+        windowPainter.drawDeskLampGlow(in: context.cgContext, layout: layout, dark: milano != nil)
 
         if let walk = breakoutWalk {
             context.saveGraphicsState()
@@ -1114,6 +1168,112 @@ final class RoomCanvas: FlippedView {
         pill.stroke()
         text.draw(at: CGPoint(x: pillRect.minX + 9, y: pillRect.minY + (pillH - size.height) / 2 - 0.5),
                   withAttributes: attrs)
+    }
+
+    private func drawSeatedMusicFrog(in ctx: CGContext, layout: StudyRoomLayout, playing: Bool, dark: Bool) {
+        let beatPhase = musicClock * (104.0 / 60.0) * .pi * 2
+        let bob = playing ? CGFloat(0.5 - 0.5 * cos(beatPhase)) : 0
+        let sway = playing ? CGFloat(sin(beatPhase * 0.5)) : 0
+        let pivot = layout.roomRect(CGRect(x: 342, y: 177, width: 1, height: 1)).origin
+        let spriteRect = layout.roomRect(WaterBreak.sprite)
+        let scale = layout.scale
+
+        ctx.saveGState()
+        ctx.translateBy(x: pivot.x, y: pivot.y + bob * 2.4 * scale)
+        ctx.rotate(by: 0.022 * bob + 0.012 * sway)
+        ctx.translateBy(x: -pivot.x, y: -pivot.y)
+
+        ctx.saveGState()
+        ctx.interpolationQuality = .none
+        ctx.translateBy(x: spriteRect.minX, y: spriteRect.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(artwork.seatedFrog, in: CGRect(origin: .zero, size: spriteRect.size))
+        ctx.restoreGState()
+
+        // Pixel-crisp coral-orange & cream headphones matching MusicHeadView
+        ctx.saveGState()
+        ctx.translateBy(x: layout.right.minX, y: layout.right.minY)
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.setShouldAntialias(false)
+        func fill(_ hex: Int, alpha: CGFloat = 1) { ctx.setFillColor(NSColor.hex(hex, alpha: alpha).cgColor) }
+        func stroke(_ hex: Int, width: CGFloat, alpha: CGFloat = 1) {
+            ctx.setStrokeColor(NSColor.hex(hex, alpha: alpha).cgColor)
+            ctx.setLineWidth(width); ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        }
+        let band = CGMutablePath()
+        band.move(to: CGPoint(x: 310, y: 66))
+        band.addCurve(to: CGPoint(x: 334, y: 31), control1: CGPoint(x: 300, y: 42), control2: CGPoint(x: 314, y: 27))
+        band.addCurve(to: CGPoint(x: 344, y: 35), control1: CGPoint(x: 339, y: 31), control2: CGPoint(x: 342, y: 33))
+        stroke(0x573529, width: 11.5); ctx.addPath(band); ctx.strokePath()
+        stroke(0xFAE9CE, width: 6.5); ctx.addPath(band); ctx.strokePath()
+        stroke(0xFFF6E8, width: 2.2, alpha: 0.75); ctx.addPath(band); ctx.strokePath()
+
+        fill(0x573529); ctx.fill(CGRect(x: 305, y: 56, width: 10, height: 8))
+        fill(0xE8D4B4); ctx.fill(CGRect(x: 307, y: 58, width: 6, height: 4))
+
+        let cupRect = CGRect(x: 296, y: 59, width: 26, height: 34)
+        fill(0x8A5218, alpha: 0.30); ctx.fillEllipse(in: cupRect.offsetBy(dx: 3, dy: 3))
+        fill(0x573529)
+        ctx.addPath(CGPath(roundedRect: cupRect.insetBy(dx: -3, dy: -3), cornerWidth: 12, cornerHeight: 12, transform: nil))
+        ctx.fillPath()
+        fill(0xFF9863)
+        ctx.addPath(CGPath(roundedRect: cupRect, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        ctx.fillPath()
+        fill(0xE07442)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: 314, y: 63, width: 6, height: 26), cornerWidth: 3, cornerHeight: 3, transform: nil))
+        ctx.fillPath()
+        fill(0xFFC6A0); ctx.fill(CGRect(x: 301, y: 65, width: 5, height: 14))
+        fill(0xFFE6D1); ctx.fill(CGRect(x: 302, y: 66, width: 3, height: 6))
+        ctx.restoreGState()
+        ctx.restoreGState()
+
+        if musicState == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            drawPixelMusicNotes(in: ctx, layout: layout, origin: CGPoint(x: 328, y: 18), dark: dark)
+        }
+    }
+
+    private func drawPixelMusicNotes(in ctx: CGContext, layout: StudyRoomLayout, origin: CGPoint, dark: Bool) {
+        let singleNote = ["...##.", "...###", "...#.#", "...#..", ".###..", "####..", ".##..."]
+        let doubleNote = ["...######", "...#....#", "...######", "...#....#", ".###..###", "####.####", ".##...##."]
+        let period = 2.6
+        let notes: [(offset: Double, isDouble: Bool, dx: CGFloat, dy: CGFloat, lightHex: Int, darkHex: Int)] = [
+            (0.0, false, 26, 0, 0xE59A2E, 0xF8D56B),
+            (1.3, true, -26, -6, 0xE87A52, 0xFFA778)
+        ]
+        ctx.saveGState()
+        ctx.translateBy(x: layout.right.minX, y: layout.right.minY)
+        ctx.scaleBy(x: layout.scale, y: layout.scale)
+        ctx.setShouldAntialias(false)
+        for n in notes {
+            let u = (musicClock + n.offset).truncatingRemainder(dividingBy: period) / period
+            let enter = min(1, max(0, u / 0.18))
+            let exit = 1 - min(1, max(0, (u - 0.68) / 0.32))
+            let alpha = CGFloat(enter * enter * (3 - 2 * enter) * exit * exit * (3 - 2 * exit))
+            guard alpha > 0.02 else { continue }
+            let px = origin.x + n.dx + CGFloat(sin(u * .pi * 2.5)) * 8.5
+            let py = origin.y + n.dy - CGFloat(u) * 44
+            let grid = n.isDouble ? doubleNote : singleNote
+            let cell: CGFloat = 3.2
+            let fillHex = dark ? n.darkHex : n.lightHex
+            let outlineHex = dark ? 0x2B1E13 : 0x52341C
+            if dark {
+                ctx.setFillColor(NSColor.hex(fillHex, alpha: alpha * 0.20).cgColor)
+                ctx.fillEllipse(in: CGRect(x: px - 6, y: py - 6, width: CGFloat(grid[0].count) * cell + 12, height: CGFloat(grid.count) * cell + 12))
+            }
+            ctx.setFillColor(NSColor.hex(outlineHex, alpha: alpha * 0.85).cgColor)
+            for (r, row) in grid.enumerated() {
+                for (c, ch) in row.enumerated() where ch == "#" {
+                    ctx.fill(CGRect(x: px + CGFloat(c) * cell - 1.2, y: py + CGFloat(r) * cell - 1.2, width: cell + 2.4, height: cell + 2.4))
+                }
+            }
+            ctx.setFillColor(NSColor.hex(fillHex, alpha: alpha).cgColor)
+            for (r, row) in grid.enumerated() {
+                for (c, ch) in row.enumerated() where ch == "#" {
+                    ctx.fill(CGRect(x: px + CGFloat(c) * cell, y: py + CGFloat(r) * cell, width: cell, height: cell))
+                }
+            }
+        }
+        ctx.restoreGState()
     }
 
     private func draw(_ image: NSImage, in rect: CGRect) {

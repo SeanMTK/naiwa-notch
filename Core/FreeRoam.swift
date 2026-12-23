@@ -13,9 +13,12 @@ struct WanderPose {
     var mirrored = false
     var facing = 0.0
     var rear = 0.0
-    var lift = 0.0, tilt = 0.0, blink = 0.0, gaze = 0.0, up = 0.0, heel = 0.0
+    var lift = 0.0, tilt = 0.0, blink = 0.0, gaze = 0.0, gazeY = 0.0, up = 0.0, heel = 0.0
     var shadeEyes = 0.0
     var breath = 0.0, lean = 0.0, armSwing = 0.0, dip = 0.0
+    var bellyPush = 0.0, sleepyLid = 0.0, happyEyes = 0.0
+    var mouthOpen = 0.0, smile = 0.0, blush = 0.0, tearAlpha = 0.0
+    var stretchSway = 0.0, coverMouth = 0.0, rubEye = 0.0, rubPhase = 0.0
     var feet = [0.0, 0.0], rise = [0.0, 0.0]
     mutating func stroll(_ t: Double, from: Double, to: Double, steps: Int, duration: Double) {
         let n = Double(steps)
@@ -52,7 +55,7 @@ struct WanderPose {
         }
     }
 
-    enum Gesture { case stretch, idle, window, rest }
+    enum Gesture { case stretch, idle, window, rest, fullStretch, yawn, peek }
     init(_ scene: Gesture, _ t: Double) {
         breath = sin(t * 2.55)
         func eyes(_ times: [Double]) -> Double {
@@ -86,16 +89,76 @@ struct WanderPose {
             heel = 14 * pulse(5.43, 5.99, 6.93, 7.41, t)
             lean += tilt * 44
             shadeEyes = pulse(5.24, 5.85, 6.93, 7.55, t)
+        case .fullStretch:
+            let squat = pulse(0.08, 0.56, 0.56, 0.92, t)
+            let reach = pulse(0.58, 1.48, 2.65, 3.42, t)
+            let peakHold = pulse(1.25, 1.65, 2.55, 2.95, t)
+            let rebound = pulse(3.22, 3.48, 3.48, 3.92, t)
+            dip = 11.5 * squat + 6.5 * rebound
+            heel = 12.0 * easeSeat(0.85, 1.52, t) * (1 - easeSeat(2.68, 3.30, t))
+            lift = reach * 1.12
+            stretchSway = sin((t - 1.4) * 5.2) * 0.065 * peakHold
+            bellyPush = easeSeat(0.70, 1.45, t) * (1 - easeSeat(2.65, 3.38, t))
+            up = 0.62 * reach
+            tilt = stretchSway + 0.06 * squat
+            lean = stretchSway * 26 - 3 * squat
+            happyEyes = easeSeat(0.42, 0.78, t) * (1 - easeSeat(3.38, 3.72, t))
+            blink = max(happyEyes, eyes([3.95, 4.24]))
+            smile = 0.85 * peakHold + 0.35 * reach
+            blush = 0.55 * reach
+            breath = sin(t * 2.4) * (1 - 0.5 * reach) + 0.8 * peakHold
+        case .yawn:
+            yaw = -0.14
+            let drowsy = pulse(0.10, 0.75, 4.35, 4.82, t)
+            let yawnRise = easeSeat(0.88, 1.58, t) * (1 - easeSeat(2.65, 3.38, t))
+            let yawnPeak = pulse(1.30, 1.75, 2.55, 3.05, t)
+            let cover = easeSeat(0.82, 1.38, t) * (1 - easeSeat(2.85, 3.45, t))
+            let rub = easeSeat(3.45, 3.78, t) * (1 - easeSeat(4.32, 4.65, t))
+            sleepyLid = 0.62 * drowsy * (1 - 0.65 * yawnRise) + 0.45 * rub
+            blink = max(easeSeat(1.18, 1.62, t) * (1 - easeSeat(2.70, 3.18, t)), eyes([0.45, 4.72, 4.98]))
+            mouthOpen = yawnRise
+            coverMouth = cover
+            rubEye = rub
+            rubPhase = t * 11.5
+            up = 0.42 * yawnRise - 0.14 * rub
+            tilt = -0.13 * yawnRise + 0.10 * rub + 0.04 * sin(t * 2.1) * drowsy
+            lean = -10.5 * yawnRise + 6.5 * rub
+            dip = 4.0 * yawnRise + 3.0 * rub
+            blush = 0.42 * yawnPeak + 0.25 * rub
+            tearAlpha = 0.85 * pulse(1.75, 2.25, 3.65, 4.25, t)
+            bellyPush = 0.35 * yawnPeak
+        case .peek:
+            let turnToUser = easeSeat(1.45, 2.25, t)
+            let turnBack = easeSeat(4.48, 5.18, t)
+            let facingUser = turnToUser * (1 - turnBack)
+            yaw = -0.86 * (1 - facingUser)
+            let eyePrePeek = easeSeat(0.92, 1.22, t) * (1 - easeSeat(1.65, 2.10, t))
+            let eyeLookAway = easeSeat(4.18, 4.46, t) * (1 - easeSeat(4.92, 5.20, t))
+            gaze = 1.45 * eyePrePeek - 1.25 * eyeLookAway
+            gazeY = -0.25 * eyeLookAway
+            let freezeJolt = pulse(0.88, 0.98, 0.98, 1.18, t)
+            let stareTilt = easeSeat(2.05, 2.48, t) * (1 - easeSeat(4.10, 4.45, t))
+            tilt = 0.21 * stareTilt
+            lean = 7.5 * stareTilt - 3.0 * freezeJolt
+            dip = 4.5 * freezeJolt + 2.0 * stareTilt
+            blink = eyes([0.42, 3.22, 4.40])
+            blush = 0.40 * stareTilt
+            let holdBreath = pulse(0.90, 1.05, 1.65, 2.00, t)
+            breath = sin(t * 2.55) * (1 - 0.8 * holdBreath)
         }
     }
 }
 
 enum RoamAction: CaseIterable {
-    case leaving, wait, walk, idle, window, returning, water, exercise, bed
+    case leaving, wait, walk, idle, window, stretch, yawn, peek, returning, water, exercise, bed
+
+    static let randomWeights: [(Self, Int)] = [
+        (.walk, 30), (.window, 25), (.idle, 20),
+        (.stretch, 10), (.yawn, 10), (.peek, 5)
+    ]
 
     static func random(excluding last: Self?) -> Self {
-        let options: [(Self, Int)] = [(.walk, 30), (.window, 25), (.idle, 20)]
-        let eligible = options.filter { $0.0 != last }
+        let eligible = randomWeights.filter { $0.0 != last }
         var pick = Int.random(in: 0..<eligible.reduce(0) { $0 + $1.1 })
         for (action, weight) in eligible {
             if pick < weight { return action }
@@ -149,6 +212,15 @@ struct RoamMotion {
         case .idle:
             target = x
             gesture = 4.6
+        case .stretch:
+            target = x
+            gesture = 4.6
+        case .yawn:
+            target = x
+            gesture = 5.2
+        case .peek:
+            target = x
+            gesture = 5.6
         case .window:
             target = 361
             gesture = 3.11
@@ -175,7 +247,9 @@ struct RoamMotion {
         switch action {
         case .window, .water, .bed, .exercise: finalYaw = -1
         case .returning: finalYaw = 1
-        case .idle: finalYaw = 0
+        case .idle, .stretch: finalYaw = 0
+        case .yawn: finalYaw = -0.14
+        case .peek: finalYaw = -0.86
         default: finalYaw = incoming
         }
         settleTime = abs(finalYaw - incoming) > 0.01 ? (fast ? 0.32 : 0.46) : 0
@@ -227,6 +301,9 @@ struct RoamMotion {
             let fly = DumbbellFly(at: 0, gapUnits: gap)
             return .exercise(DumbbellFly(at: fly.tWalkOutEnd + t, gapUnits: gap))
         case .idle: p = WanderPose(.idle, t)
+        case .stretch: p = WanderPose(.fullStretch, t)
+        case .yawn: p = WanderPose(.yawn, t)
+        case .peek: p = WanderPose(.peek, t)
         case .window: p = WanderPose(.window, 4.79 + t)
         case .wait, .walk, .bed:
             p = WanderPose(.rest, t)
@@ -238,8 +315,10 @@ struct RoamMotion {
     }
 }
 
-/// The clock advances only while the room is visible. A question holds the current
-/// motion in place, so ignoring it can resume the same stride and destination.
+/// Ordinary free roam (wait/walk/idle/window) advances only while the room is visible,
+/// preserving position and yaw across hides. Committed actions (leaving/returning/bed/water/exercise)
+/// settle cleanly if the room closes or switches pages so seat and sleep transitions always complete.
+/// A question holds the current motion in place, so ignoring it can resume the same stride and destination.
 struct RoamSession {
     private(set) var motion: RoamMotion?
     private(set) var time = 0.0
@@ -248,10 +327,11 @@ struct RoamSession {
     var away: Bool { motion != nil }
     var enabled: Bool {
         switch motion?.action {
-        case nil, .walk, .idle, .window, .wait: return true
+        case nil, .walk, .idle, .window, .stretch, .yawn, .peek, .wait: return true
         default: return false
         }
     }
+    var isTransitioning: Bool { motion != nil && !enabled }
     var position: Double? { motion?.position(at:time) }
     var frame: RoamFrame? {
         guard let motion else { return nil }
@@ -269,6 +349,14 @@ struct RoamSession {
     mutating func ask() { if enabled { question = 0 } }
     mutating func cancelQuestion() { question = nil }
 
+    /// Completes an in-flight committed action immediately without rendering intermediate frames.
+    /// Ordinary free roam (wait/walk/idle/window) stays paused with its position and yaw intact.
+    mutating func settle() -> RoamAction? {
+        question = nil
+        guard let motion, !enabled else { return nil }
+        return advance(max(0, motion.duration - time))
+    }
+
     mutating func start(_ action: RoamAction, gap: Double) {
         let current = position ?? 786 + gap + 384
         var yaw = 0.0
@@ -278,7 +366,7 @@ struct RoamSession {
         case .standing(let p): yaw = p.yaw
         default: break
         }
-        if action == .walk || action == .window || action == .idle { last = action }
+        if RoamAction.randomWeights.contains(where: { $0.0 == action }) { last = action }
         motion = RoamMotion(action, from:current, gap:gap, yaw:yaw)
         time = 0
         question = nil

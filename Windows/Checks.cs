@@ -69,6 +69,32 @@ partial class Room
         Require(Away && water == DateTime.MaxValue, "remain paused while hopping");
         elapsed=30; RenderVisit();
         Require(!Away && water > Now.AddSeconds(1799) && move == DateTime.MaxValue, "restart");
+        // Return to seat interrupted by collapse or page switch must settle and restart timers.
+        VisitPlace(Visit.Leave);
+        Open("settings");
+        Require(Away && visit == Visit.Rest && water == DateTime.MaxValue, "settle leave on page switch");
+        Open("home");
+        Require(ClickWalker(new System.Windows.Point(425,115)) && visit == Visit.Return, "return before collapse");
+        Open("");
+        Require(!Away && water > Now.AddSeconds(1799) && move == DateTime.MaxValue, "settle return on collapse");
+        Open("home");
+        VisitPlace(Visit.Leave); elapsed=4; RenderVisit();
+        Require(ClickWalker(new System.Windows.Point(425,115)) && visit == Visit.Return, "return before page switch");
+        Open("settings");
+        Require(!Away && water > Now.AddSeconds(1799) && move == DateTime.MaxValue, "settle return on page switch");
+        // Heading to bed interrupted by collapse or page switch must settle into sleep.
+        Open("home");
+        VisitPlace(Visit.Leave); elapsed=4; RenderVisit();
+        Require(ClickWalker(new System.Windows.Point(100,140)) && visit == Visit.Bed && manualNap, "bed walk before collapse");
+        Open("");
+        Require(asleep && !Away && water == DateTime.MaxValue, "settle bed on collapse");
+        manualNap = false; SleepNow(false);
+        Open("home");
+        VisitPlace(Visit.Leave); elapsed=4; RenderVisit();
+        Require(ClickWalker(new System.Windows.Point(100,140)) && visit == Visit.Bed && manualNap, "bed walk before page switch");
+        Open("focus");
+        Require(asleep && !Away && water == DateTime.MaxValue, "settle bed on page switch");
+        manualNap = false; SleepNow(false);
         prefs.Water = 0;
         ResetSeat();
         Require(prefs.CollapsedMode == "hidden" && prefs.DismissKey == "esc_space", "collapsed & shortcut defaults");

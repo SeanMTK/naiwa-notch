@@ -148,7 +148,7 @@ final class IdleMonitor: NSObject {
         schedule()
     }
 
-    private var away = false
+    private(set) var away = false
 
     func setAway(_ value: Bool) {
         guard away != value else { return }

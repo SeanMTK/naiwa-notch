@@ -2,6 +2,9 @@ import AppKit
 
 final class WeatherSettingsView: FlippedView {
     weak var service: WeatherService?
+    weak var rainAmbience: RainAmbienceController? {
+        didSet { syncRainControls() }
+    }
     let input = NotchTextField()
     private var theme: AppTheme = .darkNotch
     private var display: WeatherDisplay?
@@ -11,6 +14,8 @@ final class WeatherSettingsView: FlippedView {
     private let document = FlippedView()
     private var rows: [StyledPillButton] = []
     private var modes: [StyledPillButton] = []
+    private let rainToggle = CompactToggleSwitch()
+    private let rainSlider = RainVolumeSlider()
     private var status = tr("输入城市名，按回车搜索", "Type a city and press Return")
     private var searching: Task<Void, Never>?
 
@@ -50,6 +55,20 @@ final class WeatherSettingsView: FlippedView {
             modes.append(button)
             addSubview(button)
         }
+        rainToggle.setAccessibilityLabel(tr("雨声白噪音", "Rain ambience"))
+        rainToggle.onToggle = { [weak self] enabled in
+            self?.endEditing()
+            self?.rainAmbience?.setEnabled(enabled)
+            self?.syncRainControls()
+        }
+        addSubview(rainToggle)
+        rainSlider.setAccessibilityLabel(tr("雨声白噪音音量", "Rain ambience volume"))
+        rainSlider.onVolumeChanged = { [weak self] volume in
+            self?.endEditing()
+            self?.rainAmbience?.setVolume(volume)
+            self?.needsDisplay = true
+        }
+        addSubview(rainSlider)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -83,9 +102,22 @@ final class WeatherSettingsView: FlippedView {
         input.textColor = p.primaryText
         input.placeholderAttributedString = NSAttributedString(string: tr("搜索城市，例如上海", "Search for a city"), attributes: [.foregroundColor: p.mutedText])
         for (mode, button) in zip(WeatherMode.allCases, modes) {
-            button.style(theme, primary: mode == service?.mode, size: 10.5)
+            button.style(theme, primary: mode == service?.mode, size: 10)
         }
         rows.forEach { $0.style(theme) }
+        syncRainControls()
+        needsDisplay = true
+    }
+
+    func syncRainControls() {
+        let p = theme.palette
+        let prefs = rainAmbience?.preferences ?? RainNoisePreferences()
+        rainToggle.isOn = prefs.enabled
+        rainToggle.trackBorder = p.isDark ? nil : p.border
+        rainToggle.onColor = p.focusAccent
+        rainToggle.offColor = p.isDark ? p.dialTrack : PaperAppearance.alternateFloor
+        rainToggle.knobOffColor = p.primaryText
+        rainSlider.update(theme: theme, volume: prefs.volume, enabled: prefs.enabled)
         needsDisplay = true
     }
 
@@ -131,7 +163,7 @@ final class WeatherSettingsView: FlippedView {
         }
     }
 
-    private var split: CGFloat { floor(bounds.width * 0.56) }
+    private var split: CGFloat { floor(bounds.width * 0.54) }
     override func layout() {
         super.layout()
         let padX: CGFloat = 12
@@ -147,10 +179,15 @@ final class WeatherSettingsView: FlippedView {
         }
         let rightX = split + 11
         let rightW = max(1, bounds.width - rightX - padX)
-        let h = max(22, min(31, floor((bounds.height - 76) / 4)))
+        let colGap: CGFloat = 6
+        let colW = max(20, floor((rightW - colGap) / 2))
         for (i, button) in modes.enumerated() {
-            button.frame = CGRect(x: rightX, y: 35 + CGFloat(i) * (h + 6), width: rightW, height: h)
+            button.frame = CGRect(x: rightX + CGFloat(i % 2) * (colW + colGap),
+                                  y: 34 + CGFloat(i / 2) * 28,
+                                  width: colW, height: 23)
         }
+        rainToggle.frame = CGRect(x: rightX + rightW - 28, y: 104, width: 28, height: 17)
+        rainSlider.frame = CGRect(x: rightX + 28, y: 129, width: max(20, rightW - 62), height: 20)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -189,8 +226,75 @@ final class WeatherSettingsView: FlippedView {
         }
         drawPanelLabel("Open-Meteo · GeoNames", in: CGRect(x: padX + 1, y: bounds.height - 19, width: max(20, leftMaxX - padX), height: 14),
                        color: p.mutedText, size: 9)
-        drawPanelLabel(tr("点小屋窗户查看逐时预报", "Click the window for hourly weather"), in: CGRect(x: rightX, y: bounds.height - 19, width: rightW, height: 14),
-                       color: p.mutedText, size: 9.5)
+
+        // Rain white noise section divider & controls
+        (p.isDark ? p.divider : p.border).setFill()
+        CGRect(x: rightX, y: 95, width: rightW, height: p.isDark ? 1 : 1.5).fill()
+        drawPanelLabel(tr("雨声白噪音", "Rain ambience"), in: CGRect(x: rightX, y: 103, width: max(20, rightW - 34), height: 18),
+                       color: p.primaryText, size: 11.5, weight: .bold)
+        drawPanelLabel(tr("音量", "Vol"), in: CGRect(x: rightX, y: 131, width: 26, height: 16),
+                       color: p.secondaryText, size: 10, weight: .medium)
+        let vol = Int(round((rainAmbience?.preferences.volume ?? 0.45) * 100))
+        drawPanelLabel("\(vol)%", in: CGRect(x: rightX + rightW - 32, y: 131, width: 32, height: 16),
+                       color: p.primaryText, size: 10, weight: .bold)
+        drawPanelLabel(tr("雨天/雷雨及雨天氛围自动淡入播放", "Auto-fades in on rain & rainy mode"),
+                       in: CGRect(x: rightX, y: 155, width: rightW, height: 16),
+                       color: p.mutedText, size: 9.2)
+    }
+}
+
+private final class RainVolumeSlider: FlippedView {
+    var onVolumeChanged: ((Double) -> Void)?
+    private var theme: AppTheme = .darkNotch
+    private var volume: Double = 0.45
+    private var enabled = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    func update(theme: AppTheme, volume: Double, enabled: Bool) {
+        self.theme = theme
+        self.volume = min(1, max(0, volume))
+        self.enabled = enabled
+        needsDisplay = true
+    }
+
+    private func setFromEvent(_ event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let pad: CGFloat = 6
+        let usable = max(1, bounds.width - pad * 2)
+        let next = Double(min(1, max(0, (pt.x - pad) / usable)))
+        volume = next
+        needsDisplay = true
+        onVolumeChanged?(next)
+    }
+
+    override func mouseDown(with event: NSEvent) { setFromEvent(event) }
+    override func mouseDragged(with event: NSEvent) { setFromEvent(event) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = theme.palette
+        let pad: CGFloat = 6
+        let trackW = max(4, bounds.width - pad * 2)
+        let trackY = floor(bounds.midY - 2.5)
+        let radius: CGFloat = p.isDark ? 2.5 : 0
+        let trackRect = CGRect(x: pad, y: trackY, width: trackW, height: 5)
+        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: radius, yRadius: radius)
+        p.dialTrack.setFill(); trackPath.fill()
+        if !p.isDark { p.border.setStroke(); trackPath.lineWidth = 1.2; trackPath.stroke() }
+
+        let fillRect = CGRect(x: pad, y: trackY, width: trackW * CGFloat(volume), height: 5)
+        let fillPath = NSBezierPath(roundedRect: fillRect, xRadius: radius, yRadius: radius)
+        (enabled ? p.focusAccent : p.mutedText).setFill(); fillPath.fill()
+
+        let cx = pad + trackW * CGFloat(volume)
+        let thumb = CGRect(x: cx - 5.5, y: bounds.midY - 5.5, width: 11, height: 11)
+        (p.isDark ? (enabled ? p.focusAccent : p.secondaryText) : PaperAppearance.surface).setFill()
+        NSBezierPath(ovalIn: thumb).fill()
+        (p.isDark ? p.canvasBG : PaperAppearance.ink).setStroke()
+        let ring = NSBezierPath(ovalIn: thumb)
+        ring.lineWidth = 1.5
+        ring.stroke()
     }
 }
 

@@ -15,16 +15,18 @@ final class NotchController: NSObject {
     private var floatingHeadPanel: FloatingHeadPanel?
     private var nonNotchGuidePanel: NSPanel?
     private let dismissHotKey = AutoDismissHotKeyMonitor()
-    let focusTimer = FocusTimer()
-    let todoStore = TodoStore()
+    private let defaults: UserDefaults
+    let focusTimer: FocusTimer
+    let todoStore: TodoStore
     let calendarBridge = CalendarBridge()
-    let reminderManager = ReminderManager()
-    private let idle = IdleMonitor()
+    let reminderManager: ReminderManager
+    let idle: IdleMonitor
     private var stage: StageOverlayPanel?
     private let music = MusicController()
     private var draggingMusic = false
-    private let weather = WeatherService()
-    private let agenda = AgendaScheduler()
+    private let weather: WeatherService
+    let rainAmbience: RainAmbienceController
+    private let agenda: AgendaScheduler
     private let agendaPicker = FloatingPickerController()
     private var agendaTimer: Timer?
     private var glanceTimer: Timer?
@@ -48,7 +50,7 @@ final class NotchController: NSObject {
     private var exerciseTimer: Timer?
     private var sleepTimer: Timer?
     private var sleepWakeTimer: Timer?
-    private var sleepStage: BedtimeSleep.Stage?
+    private(set) var sleepStage: BedtimeSleep.Stage?
     private var sleepStageStartUptime: TimeInterval = 0
     private var sleepClockStartUptime: TimeInterval = 0
     private var sleepWakeStartClock: TimeInterval?
@@ -124,7 +126,16 @@ final class NotchController: NSObject {
         }
     }
 
-    init(screen: NSScreen, artwork: RoomArtwork, roomSize: RoomSize, opensOnHover: Bool) {
+    init(screen: NSScreen, artwork: RoomArtwork, roomSize: RoomSize, opensOnHover: Bool,
+         defaults: UserDefaults = .standard, todoFileURL: URL? = nil) {
+        self.defaults = defaults
+        self.focusTimer = FocusTimer(defaults: defaults)
+        self.todoStore = todoFileURL.map { TodoStore(fileURL: $0) } ?? TodoStore()
+        self.reminderManager = ReminderManager(defaults: defaults)
+        self.idle = IdleMonitor(defaults: defaults)
+        self.weather = WeatherService(defaults: defaults)
+        self.rainAmbience = RainAmbienceController(defaults: defaults)
+        self.agenda = AgendaScheduler(defaults: defaults)
         self.screen = screen
         self.headImage = artwork.head
         self.roomSize = roomSize
@@ -166,18 +177,22 @@ final class NotchController: NSObject {
         updatePlacement()
     }
 
-    private var roam = RoamSession()
+    private(set) var roam = RoamSession()
     private var roamTimer: Timer?
     private var lastRoamTick = 0.0
     private var automaticBedWalk = false
 
-    private func askSeat() {
+    private var isRoomVisible: Bool {
+        phase == .open && container.activePage == .room && !agendaSuspended
+    }
+
+    func askSeat() {
         guard roam.enabled, !hasActiveRoomAction, sleepStage == nil else { return }
         roam.ask()
         refreshRoam()
     }
 
-    private func chooseSeat() {
+    func chooseSeat() {
         guard roam.enabled, !hasActiveRoomAction, sleepStage == nil,
               roam.away || roam.question != nil else { return }
         startRoam(roam.away ? .returning : .leaving)
@@ -185,7 +200,7 @@ final class NotchController: NSObject {
 
     private func startRoam(_ action: RoamAction) {
         cancelDwell()
-        roam.start(action, gap:container.roomView.currentGapUnits)
+        roam.start(action, gap: container.roomView.currentGapUnits)
         updateSeatTimers()
         refreshRoam()
     }
@@ -204,26 +219,86 @@ final class NotchController: NSObject {
         }
     }
 
+    private func enterBedFromRoam(visible: Bool) {
+        let automatic = automaticBedWalk
+        automaticBedWalk = false
+        if visible {
+            startBedtimeSleep(automatic: automatic, atBed: true)
+        } else {
+            stopDrinking()
+            stopExercise()
+            stopReminderConfirmation()
+            cancelDwell()
+            sleepGapUnits = container.roomView.currentGapUnits
+            sleepStartedAt = automatic ? nil : Date()
+            enterSleepLoop(startTimer: false)
+            if agendaStarted && !agendaSuspended {
+                reconcileSleep(quietly: true)
+            }
+        }
+    }
+
+    private func completeRoamTransition(_ result: RoamAction, visible: Bool) {
+        switch result {
+        case .bed:
+            enterBedFromRoam(visible: visible)
+        case .returning:
+            updateSeatTimers()
+            if agendaStarted && !agendaSuspended {
+                reconcileSleep(quietly: !visible)
+            }
+        default:
+            updateSeatTimers()
+        }
+    }
+
+    private func settleHiddenSleepTransition() {
+        switch sleepStage {
+        case .goToBed:
+            enterSleepLoop(startTimer: false)
+        case .sleepLoop:
+            pauseSleepAnimation()
+        case .wakeUpToChair:
+            stopBedtimeSleep()
+        case nil:
+            break
+        }
+    }
+
     private func refreshRoam() {
         let room = container.roomView
-        let visible = phase == .open && container.activePage == .room && !agendaSuspended
+        let visible = isRoomVisible
+        if !visible {
+            roamTimer?.invalidate()
+            roamTimer = nil
+            if roam.isTransitioning {
+                if let result = roam.settle() {
+                    completeRoamTransition(result, visible: false)
+                    if result == .bed { return }
+                }
+            } else if roam.question != nil {
+                roam.cancelQuestion()
+            }
+            room.displayRoam(roam.frame, interactive: roam.enabled, question: nil)
+            return
+        }
         let interrupted = agenda.current != nil || agendaDismissing || !room.agendaBubble.isHidden || celebrationTimer != nil
-        if !visible || interrupted { roam.cancelQuestion() }
+        if interrupted { roam.cancelQuestion() }
         var frame = roam.frame
         if interrupted, let x = roam.position {
-            var attentive = WanderPose(.rest,0)
+            var attentive = WanderPose(.rest, 0)
             attentive.x = x
             frame = .standing(attentive)
         }
-        room.displayRoam(frame, interactive:roam.enabled, question:roam.question)
-        guard visible, !interrupted, roam.away || roam.question != nil else {
+        room.displayRoam(frame, interactive: roam.enabled, question: roam.question)
+        guard !interrupted, roam.away || roam.question != nil else {
             roamTimer?.invalidate()
             roamTimer = nil
             return
         }
         guard roamTimer == nil else { return }
         lastRoamTick = ProcessInfo.processInfo.systemUptime
-        let timer = Timer(timeInterval:1.0/30, repeats:true) { [weak self] timer in
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
                 let now = ProcessInfo.processInfo.systemUptime
@@ -231,16 +306,15 @@ final class NotchController: NSObject {
                 self.lastRoamTick = now
                 let wasBusy = !self.roam.enabled
                 let result = self.roam.advance(delta)
-                if result == .bed {
-                    self.startBedtimeSleep(automatic:self.automaticBedWalk, atBed:true)
+                if let result {
+                    self.completeRoamTransition(result, visible: true)
                 }
-                if result != nil { self.updateSeatTimers() }
                 self.refreshRoam()
                 if wasBusy && self.roam.enabled && !self.pointerInside && !self.pinned { self.scheduleClose() }
             }
         }
         roamTimer = timer
-        RunLoop.main.add(timer,forMode:.common)
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func wireCallbacks() {
@@ -282,7 +356,7 @@ final class NotchController: NSObject {
             let old = self.idle.preferences
             self.idle.configure(prefs)
             if old.automaticSleep != prefs.automaticSleep || old.sleepStart != prefs.sleepStart || old.sleepEnd != prefs.sleepEnd {
-                UserDefaults.standard.removeObject(forKey: self.skipKey)
+                self.defaults.removeObject(forKey: self.skipKey)
             }
             self.reconcileSleep(quietly: true)
         }
@@ -328,8 +402,12 @@ final class NotchController: NSObject {
 
         let weatherSettings = container.settingsView.weatherSettings
         weatherSettings.service = weather
+        weatherSettings.rainAmbience = rainAmbience
         weatherSettings.input.onRequestFocus = requestTextFocus
         weatherSettings.input.onEditingChanged = editingChanged
+        rainAmbience.onChange = { [weak self] in
+            self?.container.settingsView.weatherSettings.syncRainControls()
+        }
         container.roomView.onWeatherSettings = { [weak self] in
             guard let self else { return }
             self.selectPage(.settings)
@@ -340,6 +418,7 @@ final class NotchController: NSObject {
         weather.onChange = { [weak self] display in
             guard let self else { return }
             self.container.roomView.updateWeather(display)
+            self.rainAmbience.update(scene: display.scene)
             self.container.settingsView.weatherSettings.update(theme: self.appTheme, display: display)
         }
 
@@ -472,10 +551,12 @@ final class NotchController: NSObject {
         roamTimer?.invalidate()
         roamTimer = nil
         roam = RoamSession()
+        automaticBedWalk = false
         container.roomView.refreshWindowAnimation(suspended: true)
         music.stop()
         idle.stop()
         weather.stop()
+        rainAmbience.stopImmediate()
         agendaStarted = false
         sleepWakeTimer?.invalidate()
         celebrationRetry?.invalidate()
@@ -589,16 +670,16 @@ final class NotchController: NSObject {
             endTextEditing()
             container.todoView.dismissPickers()
             container.settingsView.resetToDefaultTab()
+            container.activePage = page
             if page != .room {
                 autoExpanded = false
                 syncDismissHotKey()
                 if celebrationTimer != nil { stopCelebration() }
-                if sleepStage == .sleepLoop { pauseSleepAnimation() }
+                settleHiddenSleepTransition()
             }
-            container.activePage = page
             refreshRoam()
             if page == .room {
-                if sleepStage == .sleepLoop && phase == .open {
+                if sleepStage == .sleepLoop && isRoomVisible {
                     resumeSleepAnimation()
                 }
             } else if page == .todo {
@@ -629,16 +710,6 @@ final class NotchController: NSObject {
         stopDrinking()
         stopExercise()
         stopCelebration()
-        switch sleepStage {
-        case .goToBed:
-            enterSleepLoop(startTimer: false)
-        case .sleepLoop:
-            pauseSleepAnimation()
-        case .wakeUpToChair:
-            stopBedtimeSleep()
-        case nil:
-            break
-        }
         stopReminderConfirmation()
         transition(to: .closed, duration: fast ? NotchMetrics.fastCloseDuration : NotchMetrics.motionDuration)
     }
@@ -991,11 +1062,11 @@ final class NotchController: NSObject {
         container.roomView.dumbbellFly = nil
     }
 
-    private func handleBedClick() {
+    func handleBedClick() {
         guard !hasActiveRoomAction else { return }
         if sleepStage == .sleepLoop {
             if let wake = sleepSchedule.wakeDate(at: Date()) {
-                UserDefaults.standard.set(wake, forKey: skipKey)
+                defaults.set(wake, forKey: skipKey)
             }
             wakeFromSleep(disturbed: true)
             reconcileSleep()
@@ -1005,10 +1076,10 @@ final class NotchController: NSObject {
     }
 
     func startBedtimeSleep(automatic: Bool = false, atBed: Bool = false) {
-        guard phase == .open, container.activePage == .room, sleepStage == nil else { return }
+        guard isRoomVisible, sleepStage == nil else { return }
         cancelSeatQuestion()
         if roam.away {
-            guard roam.motion?.action != .bed else { return }
+            guard roam.enabled else { return }
             automaticBedWalk = automatic
             startRoam(.bed)
             return
@@ -1147,13 +1218,13 @@ final class NotchController: NSObject {
 
     // A single wall-clock alarm covers the next bedtime or wake-up. Reconcile on
     // launch, system wake and clock changes instead of replaying missed animations.
-    private func reconcileSleep(quietly: Bool = false) {
+    func reconcileSleep(quietly: Bool = false) {
         sleepWakeTimer?.invalidate()
         sleepWakeTimer = nil
         guard agendaStarted, !agendaSuspended else { return }
         let now = Date()
         let schedule = sleepSchedule
-        let skipped = UserDefaults.standard.object(forKey: skipKey) as? Date
+        let skipped = defaults.object(forKey: skipKey) as? Date
         let wake = schedule.wakeDate(at: now, skipped: skipped)
         let manualWake = sleepStartedAt.flatMap { schedule.next(schedule.end, after: $0) }
         var next = schedule.enabled ? (wake ?? schedule.next(schedule.start, after: now)) : nil
@@ -1162,7 +1233,7 @@ final class NotchController: NSObject {
             next = (idle.preferences.sleepProtection || schedule.enabled) ? manualWake : nil
             wantsSleep = next.map { $0 > now } ?? true
         }
-        let inBed = sleepStage == .sleepLoop || sleepStage == .goToBed
+        let inBed = sleepStage == .sleepLoop || sleepStage == .goToBed || roam.motion?.action == .bed
         if wantsSleep != inBed {
             if hasActiveRoomAction || !agenda.due(at: now).isEmpty || queuedCelebration != nil ||
                 editingDraft || activePopoverFrame != nil || draggingMusic {
@@ -1178,7 +1249,7 @@ final class NotchController: NSObject {
                         startBedtimeSleep(automatic: true)
                     } else {
                         sleepGapUnits = container.roomView.currentGapUnits
-                        enterSleepLoop(startTimer: phase == .open && container.activePage == .room)
+                        enterSleepLoop(startTimer: isRoomVisible)
                     }
                 } else {
                     if animate { wakeFromSleep() } else { stopBedtimeSleep(); return }
@@ -1186,7 +1257,7 @@ final class NotchController: NSObject {
                 }
             }
         }
-        reminderManager.setSleeping(sleepStage != nil || wake != nil)
+        reminderManager.setSleeping(sleepStage != nil || roam.motion?.action == .bed || wake != nil)
         guard let next else { return }
         let alarm = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.reconcileSleep() }
@@ -1205,15 +1276,19 @@ final class NotchController: NSObject {
         sleepDisturbedWake = false
         sleepStartedAt = nil
         container.roomView.bedtimeSleep = nil
-        guard agendaStarted else { return }
-        reconcileSleep(quietly: true)
+        if agendaStarted && !agendaSuspended {
+            reconcileSleep(quietly: true)
+        } else {
+            let skipped = defaults.object(forKey: skipKey) as? Date
+            reminderManager.setSleeping(sleepSchedule.wakeDate(at: Date(), skipped: skipped) != nil)
+        }
     }
 
     private var hasActiveRoomAction: Bool {
         let sleepTransitioning = sleepStage == .goToBed || sleepStage == .wakeUpToChair
         return stage != nil || agenda.current != nil || agendaDismissing || drinkTimer != nil || exerciseTimer != nil
             || sleepTransitioning || celebrationTimer != nil
-            || reminderConfirmationTimer != nil || pendingReminderKind != nil
+            || reminderConfirmationTimer != nil || pendingReminderKind != nil || roam.isTransitioning
     }
 
     private func startDrinking(forceWhenOpening: Bool = false) {
@@ -1357,8 +1432,11 @@ final class NotchController: NSObject {
             autoExpanded = false
         }
         syncDismissHotKey()
+        if next != .open {
+            settleHiddenSleepTransition()
+        }
         refreshRoam()
-        if next == .open && container.activePage == .room {
+        if isRoomVisible {
             if sleepStage == .sleepLoop {
                 resumeSleepAnimation()
             }
@@ -1513,10 +1591,25 @@ final class NotchController: NSObject {
         syncNonNotchWindowState()
         pointerMoved(to: NSEvent.mouseLocation)
     }
-}
+    func setSuspended(_ suspended: Bool) {
+        agendaSuspended = suspended
+        rainAmbience.setSuspended(suspended)
+        if suspended {
+            settleHiddenSleepTransition()
+            refreshRoam()
+            sleepWakeTimer?.invalidate()
+            celebrationRetry?.invalidate()
+            container.roomView.refreshWindowAnimation(suspended: true)
+            agendaTimer?.invalidate()
+        } else {
+            refreshRoam()
+            if isRoomVisible && sleepStage == .sleepLoop { resumeSleepAnimation() }
+            container.roomView.refreshWindowAnimation()
+            reconcileSleep(quietly: true)
+            playWhenAvailable()
+        }
+    }
 
-// MARK: - Timed tasks and calendar occurrences
-private extension NotchController {
     func startAgenda() {
         agendaStarted = true
         let workspace = NSWorkspace.shared.notificationCenter
@@ -1534,31 +1627,23 @@ private extension NotchController {
         agenda.activate(at: Date())
         rebuildAgenda()
     }
+}
 
+// MARK: - Timed tasks and calendar occurrences
+private extension NotchController {
     @objc func agendaSleep() {
         music.stop()
-        agendaSuspended = true
-        refreshRoam()
-        sleepWakeTimer?.invalidate()
-        celebrationRetry?.invalidate()
-        if sleepStage == .sleepLoop { pauseSleepAnimation() }
-        container.roomView.refreshWindowAnimation(suspended: true)
-        agendaTimer?.invalidate()
+        setSuspended(true)
     }
 
     @objc func agendaWake() {
         music.start()
-        agendaSuspended = false
-        refreshRoam()
-        if phase == .open && container.activePage == .room { resumeSleepAnimation() }
-        container.roomView.refreshWindowAnimation()
         weather.refresh()
         agenda.activate(at: Date())
         focusTimer.loadTodayStats()
         syncFocusUI()
         calendarBridge.refreshAuthorizationAndEvents()
-        reconcileSleep(quietly: true)
-        playWhenAvailable()
+        setSuspended(false)
     }
 
     @objc func clockChanged() {

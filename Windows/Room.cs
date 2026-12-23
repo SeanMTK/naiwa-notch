@@ -265,6 +265,7 @@ partial class Room : Window
         question = -1;
         motionClock.Reset();
         page = tab;
+        if (tab != "home") SettleVisit();
         edgeHoverSince = default;
         leave = Now.AddSeconds(2);
         stack.Children.Clear();
@@ -559,8 +560,8 @@ partial class Room : Window
         if (!QuietHours) woke = false;
         var shouldSleep = manualNap || (prefs.Sleep && QuietHours && !woke);
         if (Away && shouldSleep && page == "home" && alert == null && !busy) {
-            if (visit != Visit.Bed) VisitPlace(Visit.Bed);
-        } else if (!busy && !confirm && alert == null) SleepNow(shouldSleep);
+            if (visit != Visit.Bed && CanAsk) VisitPlace(Visit.Bed);
+        } else if (!busy && !confirm && alert == null && !(Away && !CanAsk && page == "home")) SleepNow(shouldSleep);
         TickVisit();
         if (!Away && !asleep && !busy && !confirm && prefs.Water > 0 && Now >= water) { water = DateTime.MaxValue; pending.Enqueue("water"); }
         if (!Away && !asleep && !busy && !confirm && prefs.Move > 0 && Now >= move) { move = DateTime.MaxValue; pending.Enqueue("move"); }
@@ -613,6 +614,7 @@ partial class Room : Window
                 return;
             }
         }
+        if (page == "home" && !CanAsk) return;
         foreach (var p in prefs.Plans)
         {
             if (Due(p, Now) is not int lead) continue;

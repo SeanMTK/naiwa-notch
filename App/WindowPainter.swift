@@ -226,4 +226,208 @@ final class WindowPainter {
                 .draw(fromCenter: center, radius: 0, toCenter: center, radius: radius, options: [])
         }
     }
+
+    static func lampLevel(for scene: WindowScene) -> CGFloat {
+        if scene.light == .night { return 1.0 }
+        if scene.sky == .rain || scene.sky == .storm { return 0.78 }
+        if scene.light == .dawn || scene.light == .dusk { return 0.58 }
+        if scene.sky == .snow { return 0.45 }
+        return 0
+    }
+
+    var lampIntensity: CGFloat {
+        let cur = Self.lampLevel(for: scene)
+        guard let previous else { return cur }
+        return Self.lampLevel(for: previous) * (1 - mix) + cur * mix
+    }
+
+    /// Draws the desk lamp fixture on the rear desk behind the keyboard without moving any existing furniture.
+    func drawDeskLamp(in ctx: CGContext, layout: StudyRoomLayout, dark: Bool) {
+        let intensity = lampIntensity
+        ctx.saveGState()
+        ctx.translateBy(x: layout.right.minX, y: layout.right.minY)
+        ctx.scaleBy(x: layout.scale, y: layout.scale)
+
+        func fill(_ hex: Int, alpha: CGFloat = 1) {
+            ctx.setFillColor(NSColor.hex(hex, alpha: alpha).cgColor)
+        }
+        func stroke(_ hex: Int, width: CGFloat, alpha: CGFloat = 1) {
+            ctx.setStrokeColor(NSColor.hex(hex, alpha: alpha).cgColor)
+            ctx.setLineWidth(width)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+        }
+
+        if dark {
+            ctx.setShouldAntialias(true)
+            let baseX: CGFloat = 532
+            let deskY: CGFloat = 148
+            if intensity > 0.01 {
+                let wallGlow = CGGradient(
+                    colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    colors: [NSColor.hex(0xFFC86B, alpha: 0.34 * intensity).cgColor,
+                             NSColor.hex(0xFFB347, alpha: 0.11 * intensity).cgColor,
+                             NSColor.hex(0xFFB347, alpha: 0).cgColor] as CFArray,
+                    locations: [0, 0.45, 1]
+                )!
+                ctx.drawRadialGradient(wallGlow,
+                                       startCenter: CGPoint(x: baseX - 10, y: deskY - 62), startRadius: 4,
+                                       endCenter: CGPoint(x: baseX - 10, y: deskY - 62), endRadius: 92,
+                                       options: [])
+            }
+            fill(0x131214)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: baseX - 17, y: deskY - 6, width: 34, height: 8), cornerWidth: 3, cornerHeight: 3, transform: nil))
+            ctx.fillPath()
+            fill(0xC9975E)
+            ctx.fill(CGRect(x: baseX - 14, y: deskY - 6, width: 28, height: 2))
+
+            let stem = CGMutablePath()
+            stem.move(to: CGPoint(x: baseX + 4, y: deskY - 6))
+            stem.addCurve(to: CGPoint(x: baseX - 6, y: deskY - 76),
+                          control1: CGPoint(x: baseX + 8, y: deskY - 38),
+                          control2: CGPoint(x: baseX + 5, y: deskY - 72))
+            stroke(0x6E4E30, width: 5.5); ctx.addPath(stem); ctx.strokePath()
+            stroke(0xE0B375, width: 2.8); ctx.addPath(stem); ctx.strokePath()
+
+            let shadeCX = baseX - 10, shadeY = deskY - 72
+            if intensity > 0.01 {
+                fill(0xFFF3C8, alpha: 0.85 * intensity)
+                ctx.fillEllipse(in: CGRect(x: shadeCX - 22, y: shadeY + 7, width: 44, height: 11))
+            } else {
+                fill(0x3D352E)
+                ctx.fillEllipse(in: CGRect(x: shadeCX - 21, y: shadeY + 8, width: 42, height: 9))
+            }
+            let dome = CGMutablePath()
+            dome.move(to: CGPoint(x: shadeCX - 24, y: shadeY + 12))
+            dome.addCurve(to: CGPoint(x: shadeCX + 24, y: shadeY + 12),
+                          control1: CGPoint(x: shadeCX - 23, y: shadeY - 12),
+                          control2: CGPoint(x: shadeCX + 23, y: shadeY - 12))
+            dome.closeSubpath()
+            ctx.saveGState()
+            ctx.addPath(dome)
+            ctx.clip()
+            let capGrad = CGGradient(
+                colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                colors: [NSColor.hex(0x4B3D34).cgColor, NSColor.hex(0x231E1C).cgColor, NSColor.hex(0x161414).cgColor] as CFArray,
+                locations: [0, 0.55, 1]
+            )!
+            ctx.drawLinearGradient(capGrad,
+                                   start: CGPoint(x: shadeCX - 20, y: shadeY - 8),
+                                   end: CGPoint(x: shadeCX + 20, y: shadeY + 14), options: [])
+            fill(0xD9A86C, alpha: 0.88)
+            ctx.fill(CGRect(x: shadeCX - 24, y: shadeY + 10, width: 48, height: 2.2))
+            ctx.restoreGState()
+            fill(0xE8BD7C)
+            ctx.fillEllipse(in: CGRect(x: shadeCX - 4, y: shadeY - 9, width: 8, height: 6))
+        } else {
+            ctx.setShouldAntialias(false)
+            let baseX: CGFloat = 534
+            let deskY: CGFloat = 148
+            if intensity > 0.01 {
+                ctx.saveGState()
+                ctx.setShouldAntialias(true)
+                let wallGlow = CGGradient(
+                    colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    colors: [NSColor.hex(0xFFE08C, alpha: 0.36 * intensity).cgColor,
+                             NSColor.hex(0xFFD06A, alpha: 0.12 * intensity).cgColor,
+                             NSColor.hex(0xFFD06A, alpha: 0).cgColor] as CFArray,
+                    locations: [0, 0.48, 1]
+                )!
+                ctx.drawRadialGradient(wallGlow,
+                                       startCenter: CGPoint(x: baseX - 10, y: deskY - 60), startRadius: 4,
+                                       endCenter: CGPoint(x: baseX - 10, y: deskY - 60), endRadius: 88,
+                                       options: [])
+                ctx.restoreGState()
+            }
+            fill(0x4F3523); ctx.fill(CGRect(x: baseX - 17, y: deskY - 8, width: 34, height: 10))
+            fill(0xC99058); ctx.fill(CGRect(x: baseX - 14, y: deskY - 6, width: 28, height: 6))
+            fill(0xE7B983); ctx.fill(CGRect(x: baseX - 12, y: deskY - 6, width: 16, height: 3))
+
+            let neck = CGMutablePath()
+            neck.move(to: CGPoint(x: baseX + 2, y: deskY - 8))
+            neck.addLine(to: CGPoint(x: baseX + 10, y: deskY - 46))
+            neck.addLine(to: CGPoint(x: baseX - 6, y: deskY - 75))
+            stroke(0x3B3028, width: 6.0); ctx.addPath(neck); ctx.strokePath()
+            stroke(0x6D5C4F, width: 2.0); ctx.addPath(neck); ctx.strokePath()
+            fill(0xD9A45B); ctx.fill(CGRect(x: baseX + 7, y: deskY - 49, width: 6, height: 6))
+
+            let sx = baseX - 12, sy = deskY - 74
+            let shadePoly = CGMutablePath()
+            shadePoly.move(to: CGPoint(x: sx - 11, y: sy - 2))
+            shadePoly.addLine(to: CGPoint(x: sx + 13, y: sy - 2))
+            shadePoly.addLine(to: CGPoint(x: sx + 22, y: sy + 20))
+            shadePoly.addLine(to: CGPoint(x: sx - 22, y: sy + 20))
+            shadePoly.closeSubpath()
+
+            fill(intensity > 0.05 ? 0xFFF7CE : 0xD8D0C2)
+            ctx.fillEllipse(in: CGRect(x: sx - 16, y: sy + 15, width: 32, height: 9))
+            ctx.saveGState()
+            ctx.addPath(shadePoly)
+            ctx.clip()
+            fill(intensity > 0.05 ? 0xFFF2BE : 0xF5EFE2)
+            ctx.fill(CGRect(x: sx - 24, y: sy - 4, width: 48, height: 14))
+            fill(intensity > 0.05 ? 0xF8D378 : 0xE3D9C6)
+            ctx.fill(CGRect(x: sx - 24, y: sy + 10, width: 48, height: 14))
+            ctx.restoreGState()
+            stroke(0x4F3523, width: 3.2); ctx.addPath(shadePoly); ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    /// Draws the localized warm yellow desk lamp cone & glow over the desk, keyboard, and near frog.
+    func drawDeskLampGlow(in ctx: CGContext, layout: StudyRoomLayout, dark: Bool) {
+        let intensity = lampIntensity
+        guard intensity > 0.01 else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: layout.right.minX, y: layout.right.minY)
+        ctx.scaleBy(x: layout.scale, y: layout.scale)
+        ctx.setShouldAntialias(true)
+
+        let bulb = CGPoint(x: 522, y: 92)
+        let deskHit = CGPoint(x: 504, y: 158)
+
+        let cone = CGMutablePath()
+        cone.move(to: CGPoint(x: bulb.x - 18, y: bulb.y))
+        cone.addLine(to: CGPoint(x: bulb.x + 18, y: bulb.y))
+        cone.addLine(to: CGPoint(x: bulb.x + 115, y: 215))
+        cone.addLine(to: CGPoint(x: bulb.x - 160, y: 215))
+        cone.closeSubpath()
+        ctx.saveGState()
+        ctx.addPath(cone)
+        ctx.clip()
+        let coneAlpha: CGFloat = (dark ? 0.34 : 0.28) * intensity
+        let coneGrad = CGGradient(
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+            colors: [NSColor.hex(0xFFE799, alpha: coneAlpha).cgColor,
+                     NSColor.hex(0xFFD266, alpha: coneAlpha * 0.42).cgColor,
+                     NSColor.hex(0xFFBE44, alpha: 0).cgColor] as CFArray,
+            locations: [0, 0.52, 1]
+        )!
+        ctx.drawLinearGradient(coneGrad, start: bulb, end: CGPoint(x: bulb.x - 18, y: 218), options: [])
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.translateBy(x: deskHit.x - 22, y: deskHit.y - 6)
+        ctx.scaleBy(x: 1.45, y: 0.78)
+        let poolAlpha: CGFloat = (dark ? 0.30 : 0.24) * intensity
+        let poolGrad = CGGradient(
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+            colors: [NSColor.hex(0xFFDF85, alpha: poolAlpha).cgColor,
+                     NSColor.hex(0xFFC95C, alpha: poolAlpha * 0.38).cgColor,
+                     NSColor.hex(0xFFC95C, alpha: 0).cgColor] as CFArray,
+            locations: [0, 0.55, 1]
+        )!
+        ctx.drawRadialGradient(poolGrad, startCenter: .zero, startRadius: 6, endCenter: .zero, endRadius: 155, options: [])
+        ctx.restoreGState()
+
+        let coreGrad = CGGradient(
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+            colors: [NSColor.hex(0xFFFBE0, alpha: 0.55 * intensity).cgColor,
+                     NSColor.hex(0xFFE38A, alpha: 0.16 * intensity).cgColor,
+                     NSColor.hex(0xFFE38A, alpha: 0).cgColor] as CFArray,
+            locations: [0, 0.45, 1]
+        )!
+        ctx.drawRadialGradient(coreGrad, startCenter: bulb, startRadius: 2, endCenter: bulb, endRadius: 48, options: [])
+        ctx.restoreGState()
+    }
 }

@@ -332,13 +332,13 @@ final class NotchContainerView: FlippedView {
     }
 
     func updateMusic(_ track: MusicTrack?, hint: String? = nil) {
-        let playing = track?.playing == true
-        if roomView.isMusicPlaying != playing {
-            roomView.isMusicPlaying = playing
+        let state = track?.playing
+        if roomView.musicState != state {
+            roomView.musicState = state
             if activePage == .room { updateChromeStyle() }
         }
         musicView.update(track, hint: hint)
-        collapsedOverlay.musicHead.setState(track?.playing)
+        collapsedOverlay.musicHead.setState(state)
         collapsedOverlay.needsDisplay = true
     }
 
