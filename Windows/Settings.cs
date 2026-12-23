@@ -25,6 +25,11 @@ partial class Room
             ToolTip = hint,
             MaxLength = length
         }, rect);
+        var prompt = Caption(host, new Rect(rect.X + 6, rect.Y, rect.Width - 10, rect.Height), hint, 10.5, false, Subtle);
+        ((Border)prompt.Parent).IsHitTestVisible = false;
+        void ShowHint() => prompt.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        box.TextChanged += (_, _) => ShowHint();
+        ShowHint();
         box.PreviewMouseDown += (_, _) => Activate();
         box.GotKeyboardFocus += (_, _) => box.SelectAll();
         box.KeyDown += (_, e) => { if (e.Key == Key.Escape) { Keyboard.ClearFocus(); e.Handled = true; } };

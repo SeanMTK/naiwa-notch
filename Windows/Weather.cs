@@ -207,9 +207,28 @@ partial class Room
             i++;
         }
         Switch(pane, 239, 104, T("雨声白噪音", "Rain sound"), prefs.Rain, v => prefs.Rain = v, 173);
-        var slider = Place(pane, new Slider { Minimum = 0, Maximum = 1, Value = prefs.RainVolume, IsMoveToPointEnabled = true }, new Rect(242, 131, 125, 20));
-        var percent = Caption(pane, new Rect(373, 129, 40, 20), slider.Value.ToString("0%"), 10);
-        slider.ValueChanged += (_, _) => { prefs.RainVolume = slider.Value; percent.Text = slider.Value.ToString("0%"); Save(); };
+        // Use the Mac 5 pt track and 11 pt thumb over the native range input.
+        var accent = prefs.Rain ? Gold : Subtle;
+        var track = new Rect(248, 138, 113, 5);
+        var radius = new CornerRadius(prefs.Dark ? 2.5 : 0);
+        Place(pane, new Border { Background = prefs.Dark ? Line : Card, BorderBrush = Line,
+            BorderThickness = new Thickness(prefs.Dark ? 0 : 1), CornerRadius = radius }, track);
+        var fill = Place(pane, new Border { Background = accent, CornerRadius = radius }, track);
+        var thumb = Place(pane, new System.Windows.Shapes.Ellipse { Stroke = ColorOf(prefs.Dark ? 0x161513u : 0x221F1Au),
+            StrokeThickness = 1.5, Fill = prefs.Dark ? accent : Card }, new Rect(0, 135, 11, 11));
+        var slider = Place(pane, new Slider { Minimum = 0, Maximum = 1, Value = prefs.RainVolume, Opacity = 0,
+            SmallChange = .01, LargeChange = .1, IsMoveToPointEnabled = true, Cursor = System.Windows.Input.Cursors.Hand },
+            new Rect(242, 131, 125, 20));
+        System.Windows.Automation.AutomationProperties.SetName(slider, T("雨声白噪音音量", "Rain ambience volume"));
+        var percent = Caption(pane, new Rect(373, 129, 40, 20), "", 10);
+        void DisplayVolume()
+        {
+            fill.Width = track.Width * slider.Value;
+            Canvas.SetLeft(thumb, track.X + fill.Width - 5.5);
+            percent.Text = slider.Value.ToString("0%");
+        }
+        DisplayVolume();
+        slider.ValueChanged += (_, _) => { prefs.RainVolume = slider.Value; DisplayVolume(); Save(); };
         Caption(pane, new Rect(239, 156, 174, 23), T("仅在下雨或雷雨时播放", "Only during rain or storms"), 10, false, Subtle);
     }
 }

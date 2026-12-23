@@ -55,6 +55,8 @@ partial class Room
         pending.Enqueue("water");
         pending.Enqueue("move");
         Require(ClickWalker(new System.Windows.Point(425, 115)) && !Away && question == 0, "ask seat");
+        question = .4; RenderVisit();
+        Require(!ClickWalker(new Point(300, 60)) && seatChoice?.Visibility == Visibility.Collapsed && overlay.Source == null, "cancel seat");
         VisitPlace(Visit.Leave);
         Require(Away && pending.Count == 0 && water == DateTime.MaxValue, "leave");
         elapsed = 4; RenderVisit();
@@ -129,6 +131,9 @@ partial class Room
             UpdateLayout();
             var b = buttons[id];
             Require(b.IsEnabled && b.ActualWidth > 0 && b.ActualHeight > 0, id);
+            var center = new Point(b.ActualWidth / 2, b.ActualHeight / 2);
+            var hit = InputHitTest(b.TranslatePoint(center, this)) as DependencyObject;
+            Require(hit == b || hit != null && b.IsAncestorOf(hit), "obstructed " + id);
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         void Snapshot(string suffix)
@@ -192,6 +197,12 @@ partial class Room
             prefs.Plans.Add(new Plan("Design review", Now.AddMinutes(30)));
             prefs.Plans.Add(new Plan("Weekly planning", Now.AddHours(2), true));
             foreach (var page in new[] { "tasks", "agenda", "music" }) { Open(page); Snapshot(page + "-populated"); }
+            Open("agenda");
+            Click("date.1"); Click("date.all");
+            body.Children.OfType<TextBox>().First(f => f.MaxLength == 140 && Canvas.GetTop(f) == 35).Text = "Trip";
+            Click("date.save");
+            Require(prefs.Plans.Last() is { Title: "Trip", AllDay: true, Duration: 1440 } trip &&
+                trip.At?.ToLocalTime().Date == DateTime.Today.AddDays(1), "all day event tomorrow");
             Open("home");
             RoomClick(new Point(340, 125));
             Require(busy && !autoExpanded, "manual action");

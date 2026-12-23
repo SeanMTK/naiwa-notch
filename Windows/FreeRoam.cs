@@ -161,7 +161,11 @@ partial class Room
             VisitPlace(Visit.Return);
             return true;
         }
-        question = -1;
+        if (question >= 0)
+        {
+            question = -1;
+            RenderVisit();
+        }
         if (Away)
         {
             if (Box("room.bed").Contains(point))
@@ -182,7 +186,7 @@ partial class Room
     void RenderVisit()
     {
         if (walker == null || seatChoice == null || page != "home") return;
-        timer.Interval = TimeSpan.FromMilliseconds(Away || question >= 0 ? 50 : 250);
+        timer.Interval = TimeSpan.FromMilliseconds(50);
         var asking = question >= 0;
         seatChoice.Visibility = question >= 0.22 ? Visibility.Visible : Visibility.Collapsed;
         if (asking)

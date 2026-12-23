@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 record Plan(string Title, DateTime? At, bool Event = false, bool Remote = false, string? Key = null)
 {
@@ -217,10 +218,7 @@ partial class Room
             Place(body, Picture("head"), new Rect(15 + w / 2 - 15, 55, 30, 24));
             Caption(body, new Rect(15, 85, w, 22), T("还没有今日计划，在下方输入回车添加", "Type below and press Enter to add a task"), 10.5, false, Subtle).TextAlignment = TextAlignment.Center;
         }
-        var input = Field(body, new Rect(15, 166, w - 89, 26), "", T("添加一条今日计划", "Add a task"));
-        var prompt = Caption(body, new Rect(21, 166, w - 104, 26), T("+ 添加一条今日计划…", "+ Add a task…"), 11, false, Subtle);
-        prompt.IsHitTestVisible = false;
-        input.TextChanged += (_, _) => prompt.Visibility = input.Text == "" ? Visibility.Visible : Visibility.Hidden;
+        var input = Field(body, new Rect(15, 166, w - 89, 26), "", T("+ 添加一条今日计划…", "+ Add a task…"));
         var time = Field(body, new Rect(17 + w - 89, 166, 57, 26), "", "HH:mm", 5);
         Plan? editing = null;
         void Submit()
@@ -286,32 +284,73 @@ partial class Room
 
     void CreateEvent(double x, double width)
     {
-        var startAt = DateTime.Now.AddMinutes(30);
-        var title = Field(body, new Rect(x, 35, width, 25), "", T("日程标题", "Event title"));
-        var date = Place(body, new DatePicker { SelectedDate = startAt.Date, FontSize = 11 }, new Rect(x, 67, width, 25));
-        date.CalendarOpened += (_, _) => popup = true;
-        date.CalendarClosed += (_, _) => popup = false;
-        var from = Field(body, new Rect(x, 100, 61, 24), startAt.ToString("HH:mm"), "HH:mm", 5);
-        var until = Field(body, new Rect(x + 68, 100, 61, 24), startAt.AddMinutes(30).ToString("HH:mm"), "HH:mm", 5);
-        var all = Place(body, new CheckBox { Content = T("全天", "All day"), FontSize = 11, Foreground = Ink }, new Rect(x + 141, 105, 72, 22));
+        var day = DateTime.Today;
+        var startAt = day.AddHours(Math.Min(22, DateTime.Now.Hour + 1));
+        var title = Field(body, new Rect(x, 35, width, 25), "", T("输入事件名称（如：组会、交报告）", "Event title"));
+        var dates = Place(body, new Canvas(), new Rect(x, 67, width, 24));
+        var calendar = new System.Windows.Controls.Calendar { SelectedDate = day };
+        var picker = new Popup { Child = calendar, PlacementTarget = dates, Placement = PlacementMode.Bottom, StaysOpen = false };
+        picker.Opened += (_, _) => popup = true;
+        picker.Closed += (_, _) => popup = false;
+        dates.Unloaded += (_, _) => picker.IsOpen = false;
+        void DateChoices()
+        {
+            dates.Children.Clear();
+            var index = (day - DateTime.Today).Days;
+            var labels = new[] { T("今天", "Today"), T("明天", "Tomorrow"), T("后天", "In 2 days"),
+                index is >= 0 and <= 2 ? T("选日 ▾", "Date ▾") : day.ToString("MM/dd") + " ▾" };
+            var unit = (width - 12) / 4;
+            for (int i = 0; i < 4; i++)
+            {
+                int n = i;
+                buttons["date." + n] = Pill(dates, new Rect(n * (unit + 4), 0, unit, 22), labels[n], () =>
+                {
+                    if (n == 3) { calendar.DisplayDate = day; picker.IsOpen = true; }
+                    else calendar.SelectedDate = DateTime.Today.AddDays(n);
+                }, n == index || n == 3 && index is < 0 or > 2, prefs.English ? 9 : 10);
+            }
+        }
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            if (calendar.SelectedDate is not DateTime chosen) return;
+            day = chosen.Date;
+            picker.IsOpen = false;
+            DateChoices();
+        };
+        DateChoices();
+        var from = Field(body, new Rect(x, 100, 64, 24), startAt.ToString("HH:mm"), "HH:mm", 5);
+        Caption(body, new Rect(x + 68, 100, 13, 24), "–");
+        var until = Field(body, new Rect(x + 82, 100, 64, 24), startAt.AddHours(1).ToString("HH:mm"), "HH:mm", 5);
+        bool allDay = false;
+        var toggle = Place(body, new Canvas(), new Rect(x + 153, 100, width - 153, 24));
+        void AllDay()
+        {
+            toggle.Children.Clear();
+            from.IsEnabled = until.IsEnabled = !allDay;
+            from.Opacity = until.Opacity = allDay ? .45 : 1;
+            buttons["date.all"] = Pill(toggle, new Rect(0, 0, width - 153, 24), T("全天", "All day"),
+                () => { allDay = !allDay; AllDay(); }, allDay);
+        }
+        AllDay();
         var error = Caption(body, new Rect(x, 130, width, 20), "", 10, false, Subtle);
         void Add(bool remote)
         {
-            if (title.Text.Trim() == "" || date.SelectedDate == null) { title.Focus(); return; }
-            bool allDay = all.IsChecked == true;
+            if (title.Text.Trim() == "") { error.Text = T("请先输入日程名称", "Enter an event title"); title.Focus(); return; }
             if (!TimeOnly.TryParseExact(allDay ? "00:00" : from.Text, "HH:mm", out var a) ||
                !TimeOnly.TryParseExact(allDay ? "00:00" : until.Text, "HH:mm", out var b))
             {
                 error.Text = T("请输入 HH:mm", "Enter HH:mm"); return;
             }
-            var p = new Plan(title.Text.Trim(), date.SelectedDate.Value.Date.Add(a.ToTimeSpan()).ToUniversalTime(), true)
-            { AllDay = allDay, Duration = allDay ? 1440 : Math.Max(1, (int)(b - a).TotalMinutes) };
+            var p = new Plan(title.Text.Trim(), day.Add(a.ToTimeSpan()).ToUniversalTime(), true)
+            { AllDay = allDay, Duration = allDay ? 1440 : Math.Max(5, (int)(b - a).TotalMinutes) };
             if (remote) { if (syncing) { error.Text = T("同步中", "Syncing"); return; } _ = Sync(p); }
             else { prefs.Plans.Add(p); Save(); }
             Open("tasks");
         }
+        title.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Add(prefs.Outlook); };
+        if (!testing) { Activate(); title.Focus(); }
         Pill(body, new Rect(x, 154, 62, 26), T("取消", "Cancel"), () => Open("tasks"));
-        Pill(body, new Rect(x + 66, 154, width - 66, 26), prefs.Outlook ? T("写入 Outlook", "Save to Outlook") : T("保存日程", "Save event"), () => Add(prefs.Outlook), true);
+        buttons["date.save"] = Pill(body, new Rect(x + 66, 154, width - 66, 26), prefs.Outlook ? T("写入 Outlook", "Save to Outlook") : T("保存日程", "Save event"), () => Add(prefs.Outlook), true);
         if (prefs.Outlook) Pill(body, new Rect(x + width - 78, 128, 78, 20), T("本地保存", "Save locally"), () => Add(false), false, 10);
     }
 
