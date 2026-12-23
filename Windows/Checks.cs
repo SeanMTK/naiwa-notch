@@ -78,12 +78,17 @@ partial class Room
         Open("settings");
         Require(Away && visit == Visit.Rest && water == DateTime.MaxValue, "settle leave on page switch");
         Open("home");
-        Require(ClickWalker(new System.Windows.Point(425,115)) && visit == Visit.Return, "return before collapse");
+        // The frog stands in front of the chair just after getting up. As on Mac,
+        // clicking the actor asks a question. Only the exposed chair returns directly.
+        var chair=Box("room.seat");
+        var exposed=new Point(chair.Left+6,chair.Top+8);
+        Require(ClickWalker(new Point(425,115)) && question==0 && visit==Visit.Rest,"actor above chair");
+        Require(!FrogAt(exposed) && ClickWalker(exposed) && visit==Visit.Return,"return before collapse");
         Open("");
         Require(!Away && water > Now.AddSeconds(1799) && move == DateTime.MaxValue, "settle return on collapse");
         Open("home");
         VisitPlace(Visit.Leave); elapsed=4; RenderVisit();
-        Require(ClickWalker(new System.Windows.Point(425,115)) && visit == Visit.Return, "return before page switch");
+        Require(ClickWalker(exposed) && visit == Visit.Return, "return before page switch");
         Open("settings");
         Require(!Away && water > Now.AddSeconds(1799) && move == DateTime.MaxValue, "settle return on page switch");
         // Heading to bed interrupted by collapse or page switch must settle into sleep.
