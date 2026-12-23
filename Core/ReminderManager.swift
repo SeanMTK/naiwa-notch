@@ -46,11 +46,24 @@ final class ReminderManager {
 
     private(set) var sleeping = false
 
+    private(set) var away = false
+    private var paused: Bool { sleeping || away }
+
+    func setAway(_ value: Bool) {
+        guard away != value else { return }
+        away = value
+        reschedule()
+    }
+
     func setSleeping(_ value: Bool) {
         guard value != sleeping else { return }
         sleeping = value
+        reschedule()
+    }
+
+    private func reschedule() {
         nextFireUptime.removeAll()
-        if !sleeping { scheduleAllEnabled() }
+        if !paused { scheduleAllEnabled() }
         syncTickTimer()
         onChange?()
     }
@@ -74,7 +87,7 @@ final class ReminderManager {
     }
 
     func remainingSeconds(for kind: ReminderKind) -> TimeInterval? {
-        guard !sleeping, config(for: kind).isEnabled, let target = nextFireUptime[kind] else { return nil }
+        guard !paused, config(for: kind).isEnabled, let target = nextFireUptime[kind] else { return nil }
         return max(0, target - ProcessInfo.processInfo.systemUptime)
     }
 
@@ -91,6 +104,7 @@ final class ReminderManager {
     }
 
     func nextFireClockText(for kind: ReminderKind) -> String? {
+        if away { return tr("奶蛙自由活动中，回座后重新计时", "Roaming · Timers restart on return") }
         if sleeping { return tr("奶蛙睡觉中 · 起床后重新计时", "Asleep · Timer restarts on waking") }
         guard let rem = remainingSeconds(for: kind) else { return nil }
         let fireDate = Date().addingTimeInterval(rem)
@@ -104,7 +118,7 @@ final class ReminderManager {
         guard cfg.isEnabled != enabled else { return }
         cfg.isEnabled = enabled
         configs[kind] = cfg
-        if enabled {
+        if enabled && !paused {
             nextFireUptime[kind] = ProcessInfo.processInfo.systemUptime + TimeInterval(cfg.intervalMinutes * 60)
         } else {
             nextFireUptime.removeValue(forKey: kind)
@@ -120,7 +134,7 @@ final class ReminderManager {
         guard cfg.intervalMinutes != clamped else { return }
         cfg.intervalMinutes = clamped
         configs[kind] = cfg
-        if cfg.isEnabled {
+        if cfg.isEnabled && !paused {
             nextFireUptime[kind] = ProcessInfo.processInfo.systemUptime + TimeInterval(clamped * 60)
         }
         saveConfigs()
@@ -132,14 +146,14 @@ final class ReminderManager {
     }
 
     func deferTrigger(for kind: ReminderKind, by seconds: TimeInterval) {
-        guard config(for: kind).isEnabled else { return }
+        guard !paused, config(for: kind).isEnabled else { return }
         nextFireUptime[kind] = ProcessInfo.processInfo.systemUptime + seconds
         onChange?()
     }
 
     func resetCountdown(for kind: ReminderKind) {
         let cfg = config(for: kind)
-        guard cfg.isEnabled else { return }
+        guard !paused, cfg.isEnabled else { return }
         nextFireUptime[kind] = ProcessInfo.processInfo.systemUptime + TimeInterval(cfg.intervalMinutes * 60)
         onChange?()
     }
@@ -153,14 +167,14 @@ final class ReminderManager {
         let now = ProcessInfo.processInfo.systemUptime
         for kind in ReminderKind.allCases {
             let cfg = config(for: kind)
-            if cfg.isEnabled {
+            if cfg.isEnabled && !paused {
                 nextFireUptime[kind] = now + TimeInterval(cfg.intervalMinutes * 60)
             }
         }
     }
 
     private func syncTickTimer() {
-        if hasAnyEnabled && !sleeping {
+        if hasAnyEnabled && !paused {
             if tickTimer == nil {
                 let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.tick() }
@@ -175,6 +189,7 @@ final class ReminderManager {
     }
 
     private func tick() {
+        guard !paused else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var triggeredKinds: [ReminderKind] = []
         for kind in ReminderKind.allCases {

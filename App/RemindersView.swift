@@ -142,6 +142,8 @@ final class RemindersView: FlippedView {
             btn.useOutline(p, darkRadius: 7)
         }
 
+        previewButton.isEnabled = !manager.away
+        previewButton.alphaValue = manager.away ? 0.45 : 1
         previewButton.bgColor = p.isDark ? accent.withAlphaComponent(0.18) : accent
         previewButton.borderColor = p.isDark ? accent.withAlphaComponent(0.55) : p.border
         previewButton.textColor = p.isDark ? accent : p.focusButtonText
@@ -223,7 +225,13 @@ final class RemindersView: FlippedView {
             .font: NSFont.systemFont(ofSize: 12, weight: .bold),
             .foregroundColor: p.primaryText
         ]
-        (tr("事件提醒", "Reminders") as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
+        if manager.away {
+            drawPanelLabel(tr("奶蛙自由活动中，回座后重新计时", "Roaming · Timers restart on return"),
+                           in:CGRect(x:l.minX+2,y:l.minY,width:l.width-2,height:19),
+                           color:p.primaryText,size:10.5,weight:.bold)
+        } else {
+            (tr("事件提醒", "Reminders") as NSString).draw(at: CGPoint(x: l.minX + 2, y: l.minY + 1), withAttributes: titleAttrs)
+        }
 
         let rightHead = selectedKind == .water ? tr("喝水间隔", "Water interval") : tr("运动间隔", "Exercise interval")
         (rightHead as NSString).draw(at: CGPoint(x: r.minX + 2, y: r.minY + 1), withAttributes: titleAttrs)

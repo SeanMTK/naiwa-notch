@@ -18,6 +18,26 @@ import AppKit
         let stage = BreakoutStage(metrics: metrics, room: room.roomLayout)
         let show = BreakoutShow()
         if AppLanguage.current != .english {
+            // Movable poses are independent of the wallpaper, language and destination.
+            let painter = FrogPainter(sprite:art.seatedFrog,dumbbell:art.dumbbell)
+            func sprite(_ name:String, _ pose:WanderPose) throws {
+                let rep = NSBitmapImageRep(cgImage:painter.roamingSprite(pose))
+                try rep.representation(using:.png,properties:[:])!.write(to:root.appendingPathComponent("roam"+name+".png"))
+            }
+            for i in 0..<92 { try sprite("idle\(i)",WanderPose(.idle,Double(i)/20)) }
+            for i in 0..<63 { try sprite("window\(i)",WanderPose(.window,4.79+Double(i)/20)) }
+            for i in 0..<64 { try sprite("rest\(i)",WanderPose(.rest,Double(i)/20)) }
+            for i in 0...12 {
+                var pose = WanderPose(.rest,0)
+                pose.facing = -easeSeat(0,12,Double(i))
+                try sprite("turn\(i)",pose)
+            }
+            for i in 0..<32 {
+                var pose = WanderPose(.rest,Double(i)/20)
+                pose.facing = -1
+                pose.stroll(Double(i),from:0,to:-129,steps:4,duration:32)
+                try sprite("step\(i)",pose)
+            }
             for i in 0...1 {
                 try KnockSound.wav(i).write(to: root.appendingPathComponent("tap\(i).wav"))
             }
@@ -80,9 +100,31 @@ import AppKit
                 base = []
                 try render("")
             }
+            // Chair transitions and prop handling depend on the furniture artwork.
+            for (action,name) in [(RoamAction.leaving,"leave"),(.returning,"return"),(.water,"sip"),(.exercise,"lift")] {
+                let motion = RoamMotion(action,from:786+gap+384,gap:gap)
+                let count = Int(ceil((motion.duration-motion.arrival)*20 - 1e-7))
+                for i in 0..<count {
+                    let frame = motion.frame(at:motion.arrival+Double(i)/20)
+                    let en = AppLanguage.current == .english
+                    if en {
+                        guard case let .exercise(fly) = frame, fly.bubbleState.alpha > 0.01 else { continue }
+                    }
+                    room.displayRoam(frame,interactive:false,question:nil)
+                    try render((en ? "en" : "") + name + String(i))
+                }
+            }
+            room.displayRoam(nil,interactive:true,question:nil)
             room.agendaGlance = 1
             try render("look")
             room.agendaGlance = 0
+            if AppLanguage.current != .english {
+                let bed = BedtimeSleep(stage:.goToBed,time:0,gapUnits:gap)
+                for i in 0..<Int(ceil((bed.goToBedDuration-bed.tA_WalkEnd)*20)) {
+                    room.bedtimeSleep = .init(stage:.goToBed,time:bed.tA_WalkEnd + Double(i)/20,gapUnits:gap)
+                    try render("tuck" + String(i))
+                }
+            }
             room.bedtimeSleep = .init(stage:.sleepLoop,time:2,sleepClock:2,gapUnits:gap)
             try render("sleep")
             room.bedtimeSleep = nil

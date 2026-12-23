@@ -58,25 +58,64 @@ import AppKit
             precondition(opened)
             room.focusCelebration = nil
             precondition(bed.isEnabled && water.isEnabled)
+            let actor = buttons.first { $0.accessibilityLabel() == tr("奶蛙","Naifrog") }!
+            let chair = buttons.first { $0.accessibilityLabel() == tr("回到座位","Back to seat") }!
+            room.displayRoam(nil,interactive:true,question:0.46)
+            let bubble = buttons.first { $0.accessibilityLabel() == tr("离开座位","Leave seat") }!
+            precondition(!actor.isHidden && chair.isHidden && !bubble.isHidden)
+            for x in [361.0, 656, 960 + room.currentGapUnits, 1170 + room.currentGapUnits] {
+                var pose = WanderPose(.rest,0)
+                pose.x = x
+                room.displayRoam(.standing(pose),interactive:true,question:0.46)
+                precondition(!actor.isHidden && !chair.isHidden && !bubble.isHidden)
+                precondition(room.bounds.contains(bubble.frame) && !actor.frame.intersects(bubble.frame))
+                precondition(bubble.accessibilityLabel() == tr("回到座位","Back to seat"))
+                precondition(actor.frame.contains(room.roomLayout.fullRoomPoint(CGPoint(x:x,y:150))))
+            }
+            room.displayRoam(.chair(WaterBreak(at:9.4)),interactive:false,question:nil)
+            precondition(actor.isHidden && chair.isHidden && bubble.isHidden && !water.isEnabled)
+            room.displayRoam(nil,interactive:true,question:nil)
+            precondition(!actor.isHidden && chair.isHidden && bubble.isHidden && water.isEnabled)
             room.isInteractive = false
             precondition(!room.windowPainter.isAnimating)
             for theme in AppTheme.allCases {
-                let general = SettingsView(frame: CGRect(x: 0, y: 0, width: size.canvas.width - 24,
-                                                         height: size.canvas.height - 37))
-                general.update(theme: theme, allowOvertimeFlow: false, pinned: false,
-                               opensOnHover: true, roomSize: size)
-                general.layout()
-                let pane = general.subviews[1].subviews[0]
-                pane.layout()
-                let language = pane.subviews.compactMap { $0 as? StyledPillButton }
-                    .filter { AppLanguage.allCases.map(\.title).contains($0.titleText) }
-                precondition(language.count == 2)
-                precondition(language.allSatisfy { pane.bounds.contains($0.frame) })
-                precondition(!language[0].frame.intersects(language[1].frame))
-                var selected: AppLanguage?
-                general.onLanguageSelected = { selected = $0 }
-                language.first(where: { $0.titleText == AppLanguage.english.title })?.onClick?()
-                precondition(selected == .english)
+                for hasNotch in [true, false] {
+                    let general = SettingsView(frame: CGRect(x: 0, y: 0, width: size.canvas.width - 24,
+                                                             height: size.canvas.height - 37))
+                    general.update(theme: theme, allowOvertimeFlow: false, pinned: false,
+                                   opensOnHover: true, roomSize: size,
+                                   hasPhysicalNotch: hasNotch, collapsedStyle: .hidden,
+                                   dismissShortcut: .default)
+                    general.layout()
+                    let pane = general.subviews[1].subviews[0]
+                    pane.layout()
+                    let visibleControls = pane.subviews.filter { !$0.isHidden }
+                    for (idx, view) in visibleControls.enumerated() {
+                        precondition(pane.bounds.contains(view.frame),
+                                     "Control out of bounds in GeneralSettingsPane (size=\(size), hasNotch=\(hasNotch))")
+                        for other in visibleControls.dropFirst(idx + 1) {
+                            precondition(!view.frame.intersects(other.frame),
+                                         "Control overlap in GeneralSettingsPane (size=\(size), hasNotch=\(hasNotch))")
+                        }
+                    }
+                    let language = pane.subviews.compactMap { $0 as? StyledPillButton }
+                        .filter { AppLanguage.allCases.map(\.title).contains($0.titleText) }
+                    precondition(language.count == 2)
+                    precondition(language.allSatisfy { pane.bounds.contains($0.frame) })
+                    precondition(!language[0].frame.intersects(language[1].frame))
+                    var selected: AppLanguage?
+                    general.onLanguageSelected = { selected = $0 }
+                    language.first(where: { $0.titleText == AppLanguage.english.title })?.onClick?()
+                    precondition(selected == .english)
+                    if !hasNotch {
+                        var chosenStyle: NonNotchCollapsedStyle?
+                        general.onSelectCollapsedStyle = { chosenStyle = $0 }
+                        let headBtn = pane.subviews.compactMap { $0 as? StyledPillButton }
+                            .first { $0.titleText == NonNotchCollapsedStyle.floatingHead.title }!
+                        headBtn.onClick?()
+                        precondition(chosenStyle == .floatingHead)
+                    }
+                }
                 settings.frame = CGRect(x:0,y:0,width:size.canvas.width - 24 - (size == .compact ? 102 : 112),
                                         height:size.canvas.height - 37)
                 settings.update(prefs,theme:theme)

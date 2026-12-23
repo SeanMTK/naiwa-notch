@@ -876,3 +876,86 @@ final class FrogPainter {
              width: 4, color: 0x40677c)
     }
 }
+extension FrogPainter {
+    func roamingSprite(_ p: WanderPose) -> CGImage {
+        ink.clear(Self.surface)
+        let a = p.facing
+        let depth = abs(a)
+        let h = CGPoint(x: 255 + p.lean * 0.28, y: WaterBreak.floorY - 7 - WaterBreak.legLength + p.dip - p.heel)
+        let hd = CGPoint(x: h.x + p.lean - 9 * p.up * p.rear, y: h.y - 98 + 3.6 * p.breath - 8 * p.lift - 5 * p.up)
+        oval(in: ink, 255, WaterBreak.floorY + 1, 66 - p.heel * 0.6, 8, 0x3c2416, alpha: 0.23)
+        func leg(_ i: Int) {
+            let s = i == 0 ? -1.0 : 1.0
+            let x = 255 + s * (3 + 18 * (1 - depth))
+            let angle = acos(p.feet[i] / WaterBreak.legLength)
+            let y = WaterBreak.floorY - 7 - p.rise[i] - sin(angle) * WaterBreak.legLength
+            drawLimb(
+                in: ink, root: CGPoint(x: x, y: y - p.heel * 0.10), angle: angle, reflected: s > 0, arm: false,
+                depth: i == 0 ? depth : 0)
+        }
+        func arm(_ i: Int) {
+            let s = i == 0 ? -1.0 : 1.0
+            let visor = i == 0 ? p.shadeEyes : 0.0
+            let ax = h.x + s * (48 - 24 * depth) + p.lean * 0.38 + 6 * visor
+            let ay = h.y - 60 + 1.6 * p.breath - 8 * p.lift - 8 * visor
+            let rest = 0.18 + 0.035 * p.breath + 0.20 * p.rear
+            let delta = rest * (1 - depth) + 2.49 * p.lift
+            let restAngle = Double.pi / 2 - s * delta + depth * (0.16 - s * 0.48 * p.armSwing)
+            let angle = restAngle + (4.42 - restAngle) * visor
+            drawLimb(
+                in: ink, root: CGPoint(x: ax, y: ay), angle: angle, reflected: s > 0, arm: true,
+                depth: i == 0 ? depth : 0)
+        }
+        leg(0)
+        if depth > 0.48 { arm(0) }
+        leg(1)
+        drawTorso(in: ink, head: hd, hip: h, d: a, bellyAlpha: 1 - easeSeat(0, 0.55, p.rear))
+        if p.rear > 0.22 {
+            oval(in: ink, hd.x - 12, hd.y - 32, 13, 3.6, 0xffda7c, alpha: 0.68 * p.rear)
+            let m = easeSeat(0.22, 0.98, p.rear)
+            for (x, y, r) in [(-19.0, -62.0, 5.0), (-8.0, -73.0, 3.0), (2.0, -61.0, 4.2)] {
+                oval(in: ink, h.x + x + 37 * p.facing, h.y + y, r, r * 0.84, 0xdc9326, alpha: 0.56 * m)
+            }
+        }
+        if p.rear < 0.8 {
+            ink.saveGState()
+            ink.translateBy(x: hd.x, y: hd.y)
+            ink.rotate(by: p.tilt)
+            let roll = easeSeat(0, 0.8, p.rear)
+            let d = a - 0.54 * roll
+            let pupil = 1 - p.blink
+            for s in [-1.0, 1.0] {
+                let k = s < 0 ? 1 - easeSeat(0.32, 0.84, depth) : 1 - easeSeat(0.08, 0.65, p.rear)
+                if k < 0.05 { continue }
+                let x = s * 21 * (1 - 0.44 * depth) + d * 29
+                let y = -16.0 - 7 * p.up
+                if pupil > 0.19 {
+                    oval(in: ink, x, y, 15 * k, 15 * pupil, 0x799b32)
+                    oval(in: ink, x, y - 1, 13.5 * k, 12 * pupil, 0x8cae43)
+                    let vx = x + (2 * d + p.gaze * 4) * k
+                    oval(in: ink, vx, y - 2 * p.up, 8.1 * k, 9.4 * pupil, 0x302012)
+                    oval(in: ink, vx - 2 * k, y - 3 - 2 * p.up, 2.2 * k, 2.4 * pupil, 0xffedb6)
+                } else {
+                    line(
+                        in: ink, CGPoint(x: x - 10 * k, y: y + 1), CGPoint(x: x + 10 * k, y: y + 1), width: 4,
+                        color: 0x654016)
+                }
+                if depth < 0.72 { oval(in: ink, x + s * 6, y + 18, 6, 2.7, 0xf49352, alpha: 0.58) }
+            }
+            if p.rear < 0.46 {
+                let mx = 41 * d
+                let my = 7 - 9 * depth - 4 * p.up
+                oval(in: ink, mx, my, 10, 6.5, 0xf9be46)
+                line(in: ink, CGPoint(x: mx - 8, y: my), CGPoint(x: mx + 8, y: my), width: 3.1, color: 0x663a13)
+                line(
+                    in: ink, CGPoint(x: mx + 8, y: my), CGPoint(x: mx + 10, y: my - 2), width: 2.8, color: 0x663a13
+                )
+            }
+            ink.restoreGState()
+        }
+        if depth <= 0.48 { arm(0) }
+
+        arm(1)
+        return ink.makeImage()!.cropping(to: CGRect(x: 125, y: 24, width: 260, height: 312))!
+    }
+}

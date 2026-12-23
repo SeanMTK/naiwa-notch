@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-for name in Companion Agenda Weather Music Idle; do
+for name in Companion Agenda Weather Music Idle Roam; do
     xcrun swiftc -module-cache-path build/ModuleCache Core/*.swift "Tests/${name}Tests.swift" -o "build/${name}Tests"
     "build/${name}Tests"
 done

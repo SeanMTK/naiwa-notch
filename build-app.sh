@@ -48,6 +48,8 @@ for arch in "${architectures[@]}"; do
     "$project_dir/Core/IdleMonitor.swift" \
     "$project_dir/Core/BreakoutShow.swift" \
     "$project_dir/Core/NotchLayout.swift" \
+    "$project_dir/Core/DismissShortcut.swift" \
+    "$project_dir/Core/FreeRoam.swift" \
     "$project_dir/Core/WaterBreak.swift" \
     "$project_dir/Core/DumbbellFly.swift" \
     "$project_dir/Core/BedtimeSleep.swift" \
@@ -77,6 +79,7 @@ for arch in "${architectures[@]}"; do
     "$project_dir/App/BreakoutPainter.swift" \
     "$project_dir/App/KnockSound.swift" \
     "$project_dir/App/StageOverlayPanel.swift" \
+    "$project_dir/App/FloatingHeadPanel.swift" \
     "$project_dir/App/SettingsView.swift" \
     "$project_dir/App/NotchContainerView.swift" \
     "$project_dir/App/NotchController.swift" \

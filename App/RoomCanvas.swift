@@ -445,6 +445,7 @@ final class RoomCanvas: FlippedView {
             bedButton.isHidden = !isInteractive
             deskButton.isHidden = !isInteractive
             celebrationButton.isHidden = !isInteractive || focusCelebration == nil
+            syncInteractionButtons()
             updateReminderBubbleButton()
         }
     }
@@ -509,6 +510,110 @@ final class RoomCanvas: FlippedView {
         syncInteractionButtons()
     }
 
+    var onFrog: (() -> Void)?
+    var onSeat: (() -> Void)?
+    var onCancelSeatQuestion: (() -> Void)?
+    private let frogButton = ClearActionButton()
+    private let chairButton = ClearActionButton()
+    private let seatButton = ClearActionButton()
+    private var seatHovered = false { didSet { needsDisplay = true } }
+    private var roam: RoamFrame?
+    private var canChooseSeat = true
+    private var questionAge: Double?
+    private var seatTitle: String { roam == nil ? tr("离开座位", "Leave seat") : tr("回到座位", "Back to seat") }
+
+    func displayRoam(_ frame: RoamFrame?, interactive: Bool, question: Double?) {
+        let changed = canChooseSeat != interactive || (roam == nil) != (frame == nil) || (questionAge == nil) != (question == nil)
+        roam = frame
+        canChooseSeat = interactive
+        questionAge = question
+        if changed { syncInteractionButtons() }
+        else if interactive { placeSeatControls(deskButton.isEnabled) }
+        needsDisplay = true
+    }
+
+    private func placeSeatControls(_ available: Bool) {
+        let layout = roomLayout
+        let show = available && isInteractive && canChooseSeat
+        frogButton.isHidden = !show
+        chairButton.isHidden = !show || roam == nil
+        seatButton.isHidden = !show || (questionAge ?? 0) < 0.22
+        if seatButton.isHidden && seatHovered { seatHovered = false }
+        chairButton.frame = layout.roomRect(CGRect(x:224,y:14,width:222,height:248))
+        if case let .standing(p) = roam {
+            frogButton.frame = layout.fullRoomRect(CGRect(x:p.x-76,y:63,width:152,height:225))
+        } else {
+            frogButton.frame = layout.roomRect(WaterBreak.sprite)
+        }
+        guard !seatButton.isHidden else { return }
+        let r = frogButton.frame
+        let w = AppLanguage.current == .english ? 96.0 : 70.0
+        let left = r.midX > bounds.midX
+        let x = left ? r.minX-w-4 : r.maxX+4
+        seatButton.frame = CGRect(x:max(10,min(bounds.width-w-10,x)),y:max(metrics.camera.height+4,r.minY-34),width:w,height:28)
+        seatButton.setAccessibilityLabel(seatTitle)
+    }
+
+    @objc private func askSeat() { onFrog?() }
+    @objc private func chooseSeat() { onSeat?() }
+
+    private func drawSeatQuestion() {
+        guard !seatButton.isHidden, let age = questionAge,
+              let c = NSGraphicsContext.current?.cgContext else { return }
+        c.saveGState()
+        defer { c.restoreGState() }
+        c.setAlpha(min(1, (age-0.22)/0.16, max(0,(3.18-age)/0.22)))
+        let r = seatButton.frame.insetBy(dx:1,dy:1)
+        let shape = NSBezierPath(roundedRect:r,xRadius:8,yRadius:8)
+        let s: CGFloat = r.midX < frogButton.frame.midX ? 1 : -1
+        let x = r.midX+s*(r.width/2-10)
+        let tail = NSBezierPath()
+        tail.move(to:CGPoint(x:x-6*s,y:r.maxY-1))
+        tail.line(to:CGPoint(x:x+8*s,y:r.maxY+7))
+        tail.line(to:CGPoint(x:x+5*s,y:r.maxY-5))
+        shape.lineWidth = 1.8
+        tail.lineWidth = 1.8
+        tail.lineJoinStyle = .round
+        c.saveGState()
+        c.translateBy(x:1.5,y:2)
+        PaperAppearance.ink.setFill()
+        shape.fill()
+        tail.fill()
+        c.restoreGState()
+        (seatHovered ? NSColor.hex(0xffda62) : NSColor.hex(0xfffcf0)).setFill()
+        PaperAppearance.ink.setStroke()
+        shape.fill()
+        shape.stroke()
+        tail.fill()
+        tail.stroke()
+        let attrs:[NSAttributedString.Key:Any] = [.font:NSFont.boldSystemFont(ofSize:12),.foregroundColor:PaperAppearance.ink]
+        let size = (seatTitle as NSString).size(withAttributes:attrs)
+        (seatTitle as NSString).draw(at:CGPoint(x:r.midX-size.width/2,y:r.midY-size.height/2),withAttributes:attrs)
+    }
+
+    private func drawRoam(_ frame: RoamFrame, in layout: StudyRoomLayout) {
+        switch frame {
+        case .chair(let pose), .water(let pose):
+            frog.draw(pose,in:layout)
+        case .exercise(let fly):
+            frog.draw(WaterBreak(at:0),in:layout)
+            frog.draw(fly,in:layout,bounds:bounds,cameraHeight:metrics.camera.height)
+        case .standing(let p):
+            frog.draw(WaterBreak(at:0),in:layout)
+            let rect = layout.fullRoomRect(CGRect(x:p.x-130,y:-8,width:260,height:312))
+            let image = NSImage(cgImage:frog.roamingSprite(p),size:rect.size)
+            guard let c = NSGraphicsContext.current?.cgContext else { return }
+            c.saveGState()
+            if p.mirrored {
+                c.translateBy(x:rect.midX*2,y:0)
+                c.scaleBy(x:-1,y:1)
+            }
+            image.draw(in:rect,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,
+                       hints:[.interpolation:NSImageInterpolation.none])
+            c.restoreGState()
+        }
+    }
+
     private let reminderBubbleButton = ClearActionButton()
     private var reminderBubbleHovered = false { didSet { needsDisplay = true } }
 
@@ -543,6 +648,20 @@ final class RoomCanvas: FlippedView {
         bedButton.target = self
         bedButton.isHidden = true
         addSubview(bedButton)
+
+        frogButton.target = self
+        frogButton.action = #selector(askSeat)
+        frogButton.setAccessibilityLabel(tr("奶蛙", "Naifrog"))
+        chairButton.setAccessibilityLabel(tr("回到座位", "Back to seat"))
+        for button in [chairButton, seatButton] {
+            button.target = self
+            button.action = #selector(chooseSeat)
+        }
+        for button in [chairButton, frogButton, seatButton] {
+            button.isHidden = true
+            addSubview(button)
+        }
+        seatButton.addTrackingArea(NSTrackingArea(rect:.zero, options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
 
         reminderBubbleButton.setAccessibilityLabel(tr("确认已完成提醒", "Confirm reminder"))
         reminderBubbleButton.action = #selector(confirmReminder)
@@ -595,6 +714,7 @@ final class RoomCanvas: FlippedView {
     }
 
     @objc private func windowTapped() {
+        if questionAge != nil { onCancelSeatQuestion?() }
         guard let display = weatherCallout.display else { return }
         if display.needsCity { onWeatherSettings?(); return }
         forecastOpen.toggle()
@@ -607,17 +727,18 @@ final class RoomCanvas: FlippedView {
             focusCelebration == nil && waterBreak == nil && dumbbellFly == nil && sleepIdle
         windowButton.isHidden = !available
         if !available { forecastOpen = false }
-        weatherCallout.isHidden = !available || (!forecastOpen && weatherCallout.display?.showHint != true)
+        weatherCallout.isHidden = !available || questionAge != nil || (!forecastOpen && weatherCallout.display?.showHint != true)
     }
 
     private func syncInteractionButtons() {
         updateWeatherVisibility()
         let idle = focusCelebration == nil && !onStage && agendaBubble.isHidden && waterBreak == nil && dumbbellFly == nil && bedtimeSleep == nil && reminderConfirmation == nil
+        placeSeatControls(idle)
         deskButton.isEnabled = idle
-        coolerButton.isEnabled = idle
-        dumbbellRackButton.isEnabled = idle
+        coolerButton.isEnabled = idle && canChooseSeat
+        dumbbellRackButton.isEnabled = idle && canChooseSeat
         let sleeping = bedtimeSleep?.stage == .sleepLoop
-        bedButton.isEnabled = idle || (sleeping && agendaBubble.isHidden)
+        bedButton.isEnabled = (idle && canChooseSeat) || (sleeping && agendaBubble.isHidden)
         bedButton.toolTip = sleeping ? tr("点击叫醒奶蛙", "Wake Naifrog") : tr("点击让奶蛙去睡觉", "Put Naifrog to bed")
     }
 
@@ -637,12 +758,14 @@ final class RoomCanvas: FlippedView {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        if !seatButton.isHidden { seatHovered = true }
         if reminderConfirmation != nil && !(reminderConfirmation?.isDismissing ?? true) {
             reminderBubbleHovered = true
         }
     }
 
     override func mouseExited(with event: NSEvent) {
+        if seatHovered { seatHovered = false }
         if reminderBubbleHovered { reminderBubbleHovered = false }
     }
 
@@ -657,7 +780,7 @@ final class RoomCanvas: FlippedView {
             breakoutWalk = nil
             needsDisplay = true
         }
-        breakoutHop = frame?.hopTime.map(WaterBreak.init(at:))
+        breakoutHop = frame?.hopTime.map { WaterBreak(at: $0) }
     }
 
     func hitsBreakout(at point: CGPoint) -> Bool {
@@ -695,9 +818,13 @@ final class RoomCanvas: FlippedView {
             let w = ceil((celebration.label as NSString).size(withAttributes: [.font:NSFont.boldSystemFont(ofSize:10.5)]).width) + 20
             celebrationButton.frame = CGRect(x:roomLayout.walkway.midX-w/2, y:metrics.camera.height+9, width:w, height:30)
         }
-        let eye = roomLayout.roomRect(CGRect(x: 316, y: 34, width: 1, height: 1)).origin
+        syncInteractionButtons()
+        var eye = roomLayout.roomRect(CGRect(x: 316, y: 34, width: 1, height: 1)).origin
+        if case let .standing(p) = roam {
+            eye = roomLayout.fullRoomPoint(CGPoint(x:p.x,y:70))
+        }
         let size = AgendaBubble.size
-        agendaBubble.frame = CGRect(x: max(14, floor(eye.x - size.width - 7)),
+        agendaBubble.frame = CGRect(x: roam == nil ? max(14, floor(eye.x-size.width-7)) : min(bounds.width-size.width-14,max(14,eye.x-size.width/2)),
                                     y: max(metrics.camera.height + 4, floor(eye.y - size.height - 4)),
                                     width: size.width, height: size.height)
         updateReminderBubbleButton()
@@ -719,9 +846,13 @@ final class RoomCanvas: FlippedView {
         context.imageInterpolation = .none
 
         let actionFade = focusCelebration?.transition.active ?? waterBreak?.active ?? 0
-        let chairFade: CGFloat = onStage ? (breakoutHop?.active ?? 1) : bedtimeSleep?.active ?? dumbbellFly?.active ?? actionFade
+        var chairFade: CGFloat = onStage ? (breakoutHop?.active ?? 1) : bedtimeSleep?.active ?? dumbbellFly?.active ?? actionFade
         let geometry = WindowGeometry(layout: layout, cameraHeight: cameraHeight)
-        let empty = dumbbellFly?.rackEmpty == true
+        var empty = dumbbellFly?.rackEmpty == true
+        if let roam {
+            if case let .chair(pose) = roam { chairFade = pose.active } else { chairFade = 1 }
+            if case let .exercise(pose) = roam { empty = pose.rackEmpty }
+        }
         if let milano {
             milano.draw(in: context.cgContext, bounds: bounds, room: layout, camera: cameraHeight,
                         weather: windowPainter, emptyRack: empty, frog: artwork.seatedFrog, seated: 1 - chairFade)
@@ -736,10 +867,12 @@ final class RoomCanvas: FlippedView {
             }
         }
 
-        if milano != nil && (bedtimeSleep != nil || dumbbellFly != nil || focusCelebration?.reduced == false || onStage && breakoutHop == nil) {
+        if (onStage && breakoutHop == nil) || (milano != nil && (bedtimeSleep != nil || dumbbellFly != nil || focusCelebration?.reduced == false)) {
             frog.draw(WaterBreak(at: 0), in: layout)
         }
-        if let sleep = bedtimeSleep {
+        if let roam {
+            drawRoam(roam,in:layout)
+        } else if let sleep = bedtimeSleep {
             frog.draw(sleep, in: layout)
         } else if let fly = dumbbellFly {
             frog.draw(fly, in: layout, bounds: bounds, cameraHeight: cameraHeight)
@@ -751,7 +884,10 @@ final class RoomCanvas: FlippedView {
             frog.draw(waterBreak ?? WaterBreak(at: 0), in: layout)
         }
 
-        drawSeatedSideGlance(glance: reminderConfirmation?.glance ?? agendaGlance, in: layout)
+        if roam == nil {
+            let glance = questionAge.map { min(1, $0/0.18, max(0,(3.18-$0)/0.22)) }
+            drawSeatedSideGlance(glance: reminderConfirmation?.glance ?? glance ?? agendaGlance, in: layout)
+        }
         let pane = milano == nil ? geometry.frame : MilanoRoom.window(layout, cameraHeight)
         windowPainter.drawLight(in: bounds, layout: layout, pane: pane, context: context.cgContext, dark: milano != nil)
 
@@ -765,6 +901,7 @@ final class RoomCanvas: FlippedView {
             drawCelebrationBadge(celebration, in: layout)
         }
 
+        drawSeatQuestion()
         if let confirm = reminderConfirmation {
             drawReminderConfirmationBubble(confirm, in: layout)
         }

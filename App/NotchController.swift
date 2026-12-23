@@ -11,6 +11,10 @@ final class NotchController: NSObject {
     private let panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
     private let container: NotchContainerView
+    private let headImage: NSImage
+    private var floatingHeadPanel: FloatingHeadPanel?
+    private var nonNotchGuidePanel: NSPanel?
+    private let dismissHotKey = AutoDismissHotKeyMonitor()
     let focusTimer = FocusTimer()
     let todoStore = TodoStore()
     let calendarBridge = CalendarBridge()
@@ -34,6 +38,8 @@ final class NotchController: NSObject {
     private var monitors: [Any] = []
     private var pointerInside = false
     private var isEditingText = false
+    private var isRecordingShortcut = false
+    private var autoExpanded = false
     private var lastTextActivity: TimeInterval = 0
     private var activePopoverFrame: CGRect?
     private var dwell: DispatchWorkItem?
@@ -99,17 +105,43 @@ final class NotchController: NSObject {
         }
     }
 
+    var nonNotchCollapsedStyle: NonNotchCollapsedStyle {
+        didSet {
+            nonNotchCollapsedStyle.save()
+            updatePlacement()
+            syncSettingsView()
+            onStateChange?()
+        }
+    }
+
+    private var nonNotchHeadFraction: CGFloat
+
+    var dismissShortcut: DismissShortcut {
+        didSet {
+            dismissShortcut.save()
+            syncDismissHotKey()
+            syncSettingsView()
+        }
+    }
+
     init(screen: NSScreen, artwork: RoomArtwork, roomSize: RoomSize, opensOnHover: Bool) {
         self.screen = screen
+        self.headImage = artwork.head
         self.roomSize = roomSize
         self.opensOnHover = opensOnHover
         self.appTheme = AppTheme.load()
+        self.nonNotchCollapsedStyle = NonNotchCollapsedStyle.load()
+        self.nonNotchHeadFraction = NonNotchCollapsedStyle.loadHeadFraction()
+        self.dismissShortcut = DismissShortcut.load()
 
         let focusView = FocusView(timer: focusTimer, todoStore: todoStore, frogImage: artwork.fullFrog)
         let todoView = TodoView(todoStore: todoStore, calendarBridge: calendarBridge, frogImage: artwork.fullFrog)
         let remindersView = RemindersView(manager: reminderManager)
         let settingsView = SettingsView()
-        let metrics = NotchMetrics(screen: screen, roomSize: roomSize)
+        settingsView.configureRoomPreviews(artwork)
+        let metrics = NotchMetrics(screen: screen, roomSize: roomSize,
+                                   collapsedStyle: nonNotchCollapsedStyle,
+                                   headFraction: nonNotchHeadFraction)
         self.container = NotchContainerView(metrics: metrics, artwork: artwork,
                                             focusView: focusView, todoView: todoView,
                                             remindersView: remindersView, settingsView: settingsView)
@@ -134,8 +166,91 @@ final class NotchController: NSObject {
         updatePlacement()
     }
 
+    private var roam = RoamSession()
+    private var roamTimer: Timer?
+    private var lastRoamTick = 0.0
+    private var automaticBedWalk = false
+
+    private func askSeat() {
+        guard roam.enabled, !hasActiveRoomAction, sleepStage == nil else { return }
+        roam.ask()
+        refreshRoam()
+    }
+
+    private func chooseSeat() {
+        guard roam.enabled, !hasActiveRoomAction, sleepStage == nil,
+              roam.away || roam.question != nil else { return }
+        startRoam(roam.away ? .returning : .leaving)
+    }
+
+    private func startRoam(_ action: RoamAction) {
+        cancelDwell()
+        roam.start(action, gap:container.roomView.currentGapUnits)
+        updateSeatTimers()
+        refreshRoam()
+    }
+
+    private func updateSeatTimers() {
+        reminderManager.setAway(roam.away)
+        idle.setAway(roam.away || sleepStage != nil)
+        container.settingsView.idleSettings.away = roam.away
+        floatingHeadPanel?.setFrogAway(roam.away || stage != nil)
+    }
+
+    private func cancelSeatQuestion() {
+        if roam.question != nil {
+            roam.cancelQuestion()
+            refreshRoam()
+        }
+    }
+
+    private func refreshRoam() {
+        let room = container.roomView
+        let visible = phase == .open && container.activePage == .room && !agendaSuspended
+        let interrupted = agenda.current != nil || agendaDismissing || !room.agendaBubble.isHidden || celebrationTimer != nil
+        if !visible || interrupted { roam.cancelQuestion() }
+        var frame = roam.frame
+        if interrupted, let x = roam.position {
+            var attentive = WanderPose(.rest,0)
+            attentive.x = x
+            frame = .standing(attentive)
+        }
+        room.displayRoam(frame, interactive:roam.enabled, question:roam.question)
+        guard visible, !interrupted, roam.away || roam.question != nil else {
+            roamTimer?.invalidate()
+            roamTimer = nil
+            return
+        }
+        guard roamTimer == nil else { return }
+        lastRoamTick = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval:1.0/30, repeats:true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let delta = now - self.lastRoamTick
+                self.lastRoamTick = now
+                let wasBusy = !self.roam.enabled
+                let result = self.roam.advance(delta)
+                if result == .bed {
+                    self.startBedtimeSleep(automatic:self.automaticBedWalk, atBed:true)
+                }
+                if result != nil { self.updateSeatTimers() }
+                self.refreshRoam()
+                if wasBusy && self.roam.enabled && !self.pointerInside && !self.pinned { self.scheduleClose() }
+            }
+        }
+        roamTimer = timer
+        RunLoop.main.add(timer,forMode:.common)
+    }
+
     private func wireCallbacks() {
-        music.onChange = { [weak self] track, hint in self?.container.updateMusic(track, hint: hint) }
+        container.roomView.onCancelSeatQuestion = { [weak self] in self?.cancelSeatQuestion() }
+        container.roomView.onFrog = { [weak self] in self?.askSeat() }
+        container.roomView.onSeat = { [weak self] in self?.chooseSeat() }
+        music.onChange = { [weak self] track, hint in
+            self?.container.updateMusic(track, hint: hint)
+            self?.floatingHeadPanel?.setMusicState(track?.playing)
+        }
         container.musicView.onVisibility = { [weak self] in self?.music.visible = $0 }
         container.musicView.onAction = { [weak self] in self?.music.send($0) }
         container.musicView.onOpen = { [weak self] in self?.music.open($0) }
@@ -244,6 +359,15 @@ final class NotchController: NSObject {
         container.settingsView.onSelectRoomSize = { [weak self] size in
             self?.roomSize = size
         }
+        container.settingsView.onSelectCollapsedStyle = { [weak self] style in
+            self?.nonNotchCollapsedStyle = style
+        }
+        container.settingsView.onChangeDismissShortcut = { [weak self] shortcut in
+            self?.dismissShortcut = shortcut
+        }
+        container.settingsView.onRecordingShortcutChanged = { [weak self] recording in
+            self?.setRecordingShortcut(recording)
+        }
         container.settingsView.onSelectCalendarAction = { [weak self] in
             guard let self else { return }
             switch self.calendarBridge.authState {
@@ -328,15 +452,26 @@ final class NotchController: NSObject {
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         weather.refresh()
         panel.orderFrontRegardless()
+        syncNonNotchWindowState()
         pointerMoved(to: NSEvent.mouseLocation)
+        showNonNotchFirstRunGuideIfNeeded()
     }
 
     @objc private func motionChanged() {
         container.refreshMusicMotion()
+        floatingHeadPanel?.refreshMusicMotion()
         container.roomView.refreshWindowAnimation(suspended: agendaSuspended)
     }
 
     func stop() {
+        dismissHotKey.deactivate()
+        floatingHeadPanel?.orderOut(nil)
+        floatingHeadPanel = nil
+        nonNotchGuidePanel?.orderOut(nil)
+        nonNotchGuidePanel = nil
+        roamTimer?.invalidate()
+        roamTimer = nil
+        roam = RoamSession()
         container.roomView.refreshWindowAnimation(suspended: true)
         music.stop()
         idle.stop()
@@ -368,6 +503,7 @@ final class NotchController: NSObject {
 
     private func showIdleStage() {
         guard stage == nil else { return }
+        cancelSeatQuestion()
         cancelDwell()
         let start = container.look
         openPage(.room)
@@ -379,6 +515,8 @@ final class NotchController: NSObject {
         stage = overlay
         var base = start
         var lastOpening: Double?
+        syncNonNotchWindowState()
+        dismissHotKey.deactivate()
         overlay.onFrame = { [weak self] frame in
             guard let self else { return }
             self.container.roomView.updateBreakout(frame)
@@ -386,6 +524,7 @@ final class NotchController: NSObject {
             lastOpening = frame.opening
             self.container.look = base.toward(metrics.look(for:.open), fraction:frame.opening)
             if frame.opening == 1 { base = metrics.look(for:.closed) }
+            self.syncPanelVisibilityForLook()
             self.updateMousePassthrough(at:NSEvent.mouseLocation)
         }
         overlay.onFinished = { [weak self] in
@@ -400,7 +539,9 @@ final class NotchController: NSObject {
         }
         container.roomView.onStage = true
         container.frogAway = true
-        overlay.begin(preview:idle.previewing, muted:idle.preferences.muteKnocks)
+        floatingHeadPanel?.setFrogAway(true)
+        let bindings = dismissShortcut.bindings.map { ($0.keyCode, $0.modifiers) }
+        overlay.begin(preview:idle.previewing, muted:idle.preferences.muteKnocks, dismissBindings: bindings)
     }
 
     private func hideIdleStage() {
@@ -409,7 +550,10 @@ final class NotchController: NSObject {
         container.roomView.updateBreakout(nil)
         container.roomView.onStage = false
         container.frogAway = false
+        floatingHeadPanel?.setFrogAway(roam.away)
         container.look = container.metrics.look(for:.open)
+        syncPanelVisibilityForLook()
+        syncNonNotchWindowState()
         updateMousePassthrough(at:NSEvent.mouseLocation)
         pointerInside = hitArea.contains(NSEvent.mouseLocation)
         if !pointerInside && !pinned { scheduleClose() }
@@ -446,10 +590,13 @@ final class NotchController: NSObject {
             container.todoView.dismissPickers()
             container.settingsView.resetToDefaultTab()
             if page != .room {
+                autoExpanded = false
+                syncDismissHotKey()
                 if celebrationTimer != nil { stopCelebration() }
                 if sleepStage == .sleepLoop { pauseSleepAnimation() }
             }
             container.activePage = page
+            refreshRoam()
             if page == .room {
                 if sleepStage == .sleepLoop && phase == .open {
                     resumeSleepAnimation()
@@ -467,13 +614,16 @@ final class NotchController: NSObject {
         }
     }
 
-    func closeRoom(force: Bool = false) {
+    func closeRoom(force: Bool = false, fast: Bool = false) {
         if stage != nil { idle.dismiss() }
         if !force && isReminderLockedOpen {
             selectPage(.room)
             return
         }
+        autoExpanded = false
+        dismissHotKey.deactivate()
         endTextEditing()
+        setRecordingShortcut(false)
         container.todoView.dismissPickers()
         pendingReminderKind = nil
         stopDrinking()
@@ -490,7 +640,64 @@ final class NotchController: NSObject {
             break
         }
         stopReminderConfirmation()
-        transition(to: .closed)
+        transition(to: .closed, duration: fast ? NotchMetrics.fastCloseDuration : NotchMetrics.motionDuration)
+    }
+
+    private func markAutoExpanded() {
+        autoExpanded = true
+        syncDismissHotKey()
+    }
+
+    private func syncDismissHotKey() {
+        let shouldArm = autoExpanded && phase == .open && stage == nil
+            && !isEditingText && !isRecordingShortcut && dismissShortcut.isEnabled
+        if shouldArm {
+            dismissHotKey.activate(shortcut: dismissShortcut) { [weak self] in
+                self?.dismissAutoExpanded()
+            }
+        } else {
+            dismissHotKey.deactivate()
+        }
+    }
+
+    /// Instantly stops any auto-expanded animation/reminder and collapses the notch (~100ms).
+    func dismissAutoExpanded() {
+        if let stage {
+            stage.requestReturn()
+            return
+        }
+        if let kind = pendingReminderKind ?? activeConfirmationKind {
+            reminderManager.resetCountdown(for: kind)
+        }
+        if let alert = agenda.current {
+            agendaPicker.dismiss()
+            agenda.resolve(alert, skipFollowing: false)
+            if let id = alert.todoID {
+                todoStore.dismissReminder(id: id)
+            }
+            clearAgendaBubble()
+            agendaIndex = 0
+            armAgenda()
+        }
+        queuedCelebration = nil
+        celebrationRetry?.invalidate()
+        celebrationRetry = nil
+        closeRoom(force: true, fast: true)
+    }
+
+    private func setRecordingShortcut(_ recording: Bool) {
+        guard isRecordingShortcut != recording else { return }
+        isRecordingShortcut = recording
+        if recording {
+            enableTextInputFocus()
+            cancelDwell()
+        } else if !isEditingText {
+            panel.allowsKeyInput = false
+            if phase == .open && !pointerInside && !pinned && !hasActiveRoomAction {
+                scheduleClose()
+            }
+        }
+        syncDismissHotKey()
     }
 
     // MARK: - Text Focus & Input Safety
@@ -506,12 +713,13 @@ final class NotchController: NSObject {
         if editing {
             lastTextActivity = ProcessInfo.processInfo.systemUptime
             cancelDwell()
-        } else {
+        } else if !isRecordingShortcut {
             panel.allowsKeyInput = false
             if phase == .open && !pointerInside && !pinned && !hasActiveRoomAction {
                 scheduleClose()
             }
         }
+        syncDismissHotKey()
     }
 
     private var editingDraft: Bool {
@@ -568,7 +776,10 @@ final class NotchController: NSObject {
             allowOvertimeFlow: focusTimer.allowOvertimeFlow,
             pinned: pinned,
             opensOnHover: opensOnHover,
-            roomSize: roomSize
+            roomSize: roomSize,
+            hasPhysicalNotch: container.metrics.hasPhysicalNotch,
+            collapsedStyle: nonNotchCollapsedStyle,
+            dismissShortcut: dismissShortcut
         )
     }
 
@@ -596,6 +807,7 @@ final class NotchController: NSObject {
             !draggingMusic && agenda.due(at: Date()).isEmpty {
             cancelDwell()
             openPage(.room)
+            markAutoExpanded()
             if sleepStage == .sleepLoop {
                 wakeFromSleep()
             } else {
@@ -612,7 +824,7 @@ final class NotchController: NSObject {
     private func startFocusCelebration(label: String) {
         cancelDwell()
         let start = ProcessInfo.processInfo.systemUptime
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduced = roam.away || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         container.roomView.focusCelebration = FocusCelebrationState(time: 0, label: label, reduced: reduced)
         let timer = Timer(timeInterval: reduced ? 0.1 : 1.0 / 60, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -629,6 +841,7 @@ final class NotchController: NSObject {
             }
         }
         celebrationTimer = timer
+        refreshRoam()
         RunLoop.main.add(timer, forMode: .common)
     }
 
@@ -637,12 +850,14 @@ final class NotchController: NSObject {
         celebrationTimer?.invalidate()
         celebrationTimer = nil
         container.roomView.focusCelebration = nil
+        refreshRoam()
         if agendaStarted { reconcileSleep(quietly: true) }
     }
 
     // MARK: - Scheduled Reminders (Water & Exercise)
 
     private func handleScheduledReminder(_ kind: ReminderKind) {
+        guard !roam.away else { return }
         if sleepStage != nil {
             reminderManager.resetCountdown(for: kind)
             return
@@ -658,7 +873,8 @@ final class NotchController: NSObject {
     /// Unified room action dispatcher for reminders: expands notch, plays the corresponding frog action,
     /// and upon returning to the chair enters the side-glance + clickable confirmation bubble state.
     func triggerReminderAction(_ kind: ReminderKind) {
-        guard !hasActiveRoomAction else { return }
+        guard !hasActiveRoomAction, !roam.away else { return }
+        cancelSeatQuestion()
         NSSound(named: "Tink")?.play()
         stopDrinking()
         stopExercise()
@@ -669,6 +885,7 @@ final class NotchController: NSObject {
         if phase != .open {
             transition(to: .open)
         }
+        markAutoExpanded()
         switch kind {
         case .water:
             startDrinking(forceWhenOpening: true)
@@ -687,6 +904,7 @@ final class NotchController: NSObject {
         if phase != .open {
             transition(to: .open)
         }
+        markAutoExpanded()
         container.roomView.reminderConfirmation = ReminderConfirmationState(
             kind: kind, elapsed: 0, dismissElapsed: nil
         )
@@ -735,6 +953,8 @@ final class NotchController: NSObject {
     }
 
     private func startExerciseAction(forceWhenOpening: Bool = false) {
+        cancelSeatQuestion()
+        if roam.away { if roam.enabled { startRoam(.exercise) }; return }
         guard (phase == .open || forceWhenOpening), container.activePage == .room, exerciseTimer == nil else { return }
         stopDrinking()
         stopBedtimeSleep()
@@ -784,8 +1004,15 @@ final class NotchController: NSObject {
         }
     }
 
-    func startBedtimeSleep(automatic: Bool = false) {
+    func startBedtimeSleep(automatic: Bool = false, atBed: Bool = false) {
         guard phase == .open, container.activePage == .room, sleepStage == nil else { return }
+        cancelSeatQuestion()
+        if roam.away {
+            guard roam.motion?.action != .bed else { return }
+            automaticBedWalk = automatic
+            startRoam(.bed)
+            return
+        }
         stopDrinking()
         stopExercise()
         stopReminderConfirmation()
@@ -794,19 +1021,26 @@ final class NotchController: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         sleepGapUnits = container.roomView.currentGapUnits
         sleepStage = .goToBed
-        sleepStageStartUptime = now
+        reminderManager.setSleeping(true)
+        updateSeatTimers()
+        let offset = atBed ? BedtimeSleep(stage:.goToBed,time:0,gapUnits:sleepGapUnits).tA_WalkEnd : 0
+        sleepStageStartUptime = now - offset
         sleepClockStartUptime = now
         sleepWakeStartClock = nil
         sleepDisturbedWake = false
         sleepStartedAt = automatic ? nil : Date()
         if !automatic { reconcileSleep() }
-        container.roomView.bedtimeSleep = BedtimeSleep(stage: .goToBed, time: 0, gapUnits: sleepGapUnits)
+        container.roomView.bedtimeSleep = BedtimeSleep(stage: .goToBed, time: offset, gapUnits: sleepGapUnits)
         startSleepAnimationLoop()
     }
 
     private func enterSleepLoop(startTimer: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         sleepStage = .sleepLoop
+        reminderManager.setSleeping(true)
+        roam = RoamSession()
+        updateSeatTimers()
+        refreshRoam()
         sleepStageStartUptime = now
         sleepClockStartUptime = now
         sleepWakeStartClock = nil
@@ -935,7 +1169,10 @@ final class NotchController: NSObject {
                 next = now.addingTimeInterval(1)
             } else {
                 let animate = !quietly && (phase != .open || container.activePage == .room)
-                if animate { openPage(.room) }
+                if animate {
+                    openPage(.room)
+                    markAutoExpanded()
+                }
                 if wantsSleep {
                     if animate {
                         startBedtimeSleep(automatic: true)
@@ -963,6 +1200,7 @@ final class NotchController: NSObject {
         sleepTimer?.invalidate()
         sleepTimer = nil
         sleepStage = nil
+        updateSeatTimers()
         sleepWakeStartClock = nil
         sleepDisturbedWake = false
         sleepStartedAt = nil
@@ -979,6 +1217,8 @@ final class NotchController: NSObject {
     }
 
     private func startDrinking(forceWhenOpening: Bool = false) {
+        cancelSeatQuestion()
+        if roam.away { if roam.enabled { startRoam(.water) }; return }
         guard (phase == .open || forceWhenOpening), container.activePage == .room, drinkTimer == nil else { return }
         stopExercise()
         stopBedtimeSleep()
@@ -1043,18 +1283,32 @@ final class NotchController: NSObject {
     func pointerMoved(to point: CGPoint) {
         updateMousePassthrough(at: point)
         let inPopover = activePopoverFrame?.insetBy(dx: -6, dy: -6).contains(point) ?? false
-        let inside = hitArea.contains(point) || inPopover
+        let metrics = container.metrics
+        let inside: Bool
+        if phase != .open && !metrics.hasPhysicalNotch {
+            if nonNotchCollapsedStyle == .floatingHead {
+                inside = floatingHeadPanel?.frame.insetBy(dx: -3, dy: -3).contains(point) == true
+            } else {
+                inside = metrics.topEdgeTriggerRect.contains(point)
+            }
+        } else {
+            inside = hitArea.contains(point) || inPopover
+        }
         guard inside != pointerInside else { return }
         pointerInside = inside
         cancelDwell()
         if inside {
             if phase != .open {
-                transition(to: .open == phase ? .open : .hovering)
-                if opensOnHover { scheduleOpen() }
+                if metrics.hasPhysicalNotch {
+                    transition(to: .hovering)
+                    if opensOnHover { scheduleOpen() }
+                } else if opensOnHover && floatingHeadPanel?.isDragging != true && !IdleMonitor.isFullScreen() {
+                    scheduleOpen(delay: NotchMetrics.edgeHoverDelay)
+                }
             }
         } else if phase == .open {
-            if !pinned && !isEditingText && activePopoverFrame == nil { scheduleClose() }
-        } else {
+            if !pinned && !isEditingText && !isRecordingShortcut && activePopoverFrame == nil { scheduleClose() }
+        } else if metrics.hasPhysicalNotch {
             transition(to: .closed)
         }
     }
@@ -1066,17 +1320,18 @@ final class NotchController: NSObject {
         if panel.ignoresMouseEvents != ignores { panel.ignoresMouseEvents = ignores }
     }
 
-    private func scheduleOpen() {
-        setDwell(delay: NotchMetrics.hoverDelay) { [weak self] in
+    private func scheduleOpen(delay: TimeInterval = NotchMetrics.hoverDelay) {
+        setDwell(delay: delay) { [weak self] in
             guard let self, self.pointerInside, self.opensOnHover, self.phase != .open else { return }
+            if !self.container.metrics.hasPhysicalNotch && IdleMonitor.isFullScreen() { return }
             self.transition(to: .open)
         }
     }
 
     private func scheduleClose() {
-        guard !hasActiveRoomAction, !draggingMusic, !isEditingText, activePopoverFrame == nil else { return }
+        guard roam.enabled, !hasActiveRoomAction, !draggingMusic, !isEditingText, !isRecordingShortcut, activePopoverFrame == nil else { return }
         setDwell(delay: NotchMetrics.closeDelay) { [weak self] in
-            guard let self, !self.pointerInside, !self.pinned, !self.isEditingText,
+            guard let self, !self.pointerInside, !self.pinned, !self.isEditingText, !self.isRecordingShortcut,
                   self.activePopoverFrame == nil, self.phase == .open else { return }
             self.closeRoom()
         }
@@ -1094,51 +1349,168 @@ final class NotchController: NSObject {
         dwell = nil
     }
 
-    private func transition(to next: NotchPhase) {
+    private func transition(to next: NotchPhase, duration: TimeInterval = NotchMetrics.motionDuration) {
         cancelDwell()
         guard phase != next else { return }
         phase = next
+        if next == .closed {
+            autoExpanded = false
+        }
+        syncDismissHotKey()
+        refreshRoam()
         if next == .open && container.activePage == .room {
             if sleepStage == .sleepLoop {
                 resumeSleepAnimation()
             }
         }
+        if next == .open {
+            syncNonNotchWindowState()
+        }
         animation?.invalidate()
         let target = container.metrics.look(for: next)
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             container.look = target
+            syncPanelVisibilityForLook()
+            syncNonNotchWindowState()
             updateMousePassthrough(at: NSEvent.mouseLocation)
             return
         }
         let startLook = container.look
         let startTime = ProcessInfo.processInfo.systemUptime
-        let duration = NotchMetrics.motionDuration
+        let animDuration = max(0.05, duration)
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
-                let progress = min(1, (ProcessInfo.processInfo.systemUptime - startTime) / duration)
+                let progress = min(1, (ProcessInfo.processInfo.systemUptime - startTime) / animDuration)
                 let eased = 1 - pow(1 - progress, 3)
                 self.container.look = startLook.toward(target, fraction: eased)
+                self.syncPanelVisibilityForLook()
                 self.updateMousePassthrough(at: NSEvent.mouseLocation)
-                if progress == 1 { timer.invalidate() }
+                if progress == 1 {
+                    timer.invalidate()
+                    self.syncNonNotchWindowState()
+                }
             }
         }
         animation = timer
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    private func syncPanelVisibilityForLook() {
+        if container.metrics.hidesCollapsedBar && container.look.roomAlpha <= 0.01 && stage == nil {
+            if panel.alphaValue != 0 { panel.alphaValue = 0 }
+        } else if panel.alphaValue != 1 {
+            panel.alphaValue = 1
+        }
+    }
+
+    private func syncNonNotchWindowState() {
+        let metrics = container.metrics
+        let showFloatingHead = !metrics.hasPhysicalNotch
+            && nonNotchCollapsedStyle == .floatingHead
+            && phase != .open
+            && stage == nil
+        if showFloatingHead {
+            let headPanel = floatingHeadPanel ?? makeFloatingHeadPanel(metrics: metrics)
+            headPanel.update(metrics: metrics, visible: true)
+            headPanel.setFrogAway(roam.away)
+        } else {
+            floatingHeadPanel?.update(metrics: metrics, visible: false)
+        }
+        syncPanelVisibilityForLook()
+    }
+
+    private func makeFloatingHeadPanel(metrics: NotchMetrics) -> FloatingHeadPanel {
+        let head = FloatingHeadPanel(metrics: metrics, headImage: headImage)
+        head.onClick = { [weak self] in self?.toggleRoom() }
+        head.onHoverChanged = { [weak self] inside in
+            guard let self else { return }
+            if inside {
+                self.pointerInside = true
+                if self.opensOnHover && !head.isDragging && self.phase != .open && !IdleMonitor.isFullScreen() {
+                    self.scheduleOpen(delay: NotchMetrics.edgeHoverDelay)
+                }
+            } else {
+                self.pointerInside = false
+                self.cancelDwell()
+            }
+        }
+        head.onDragMoved = { [weak self] fraction in
+            guard let self else { return }
+            self.cancelDwell()
+            self.nonNotchHeadFraction = fraction
+            self.container.metrics = NotchMetrics(screen: self.screen, roomSize: self.roomSize,
+                                                  collapsedStyle: self.nonNotchCollapsedStyle,
+                                                  headFraction: fraction)
+        }
+        head.onDragEnded = { [weak self] fraction in
+            guard let self else { return }
+            self.nonNotchHeadFraction = fraction
+            NonNotchCollapsedStyle.saveHeadFraction(fraction)
+            self.container.metrics = NotchMetrics(screen: self.screen, roomSize: self.roomSize,
+                                                  collapsedStyle: self.nonNotchCollapsedStyle,
+                                                  headFraction: fraction)
+        }
+        floatingHeadPanel = head
+        return head
+    }
+
+    private func showNonNotchFirstRunGuideIfNeeded() {
+        let key = "nonNotchGuided.v1"
+        guard !container.metrics.hasPhysicalNotch,
+              Bundle.main.bundleIdentifier != nil,
+              !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let text = tr("鼠标移到屏幕最上方正中即可呼出奶蛙", "Move cursor to top center to open Naifrog")
+        let width: CGFloat = AppLanguage.current == .english ? 268 : 244
+        let height: CGFloat = 30
+        let f = container.metrics.screenFrame
+        let rect = CGRect(x: f.midX - width / 2, y: f.maxY - height - 8, width: width, height: height)
+        let tip = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        tip.isOpaque = false
+        tip.backgroundColor = .clear
+        tip.hasShadow = true
+        tip.ignoresMouseEvents = true
+        tip.hidesOnDeactivate = false
+        tip.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 4)
+        tip.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        let pill = NSView(frame: CGRect(origin: .zero, size: rect.size))
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = NSColor.hex(0x1C1A17, alpha: 0.94).cgColor
+        pill.layer?.cornerRadius = 15
+        pill.layer?.borderWidth = 1
+        pill.layer?.borderColor = NSColor.hex(0xF4C858, alpha: 0.55).cgColor
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        label.textColor = .hex(0xF7F1E3)
+        label.alignment = .center
+        label.frame = CGRect(x: 10, y: 6, width: width - 20, height: 18)
+        pill.addSubview(label)
+        tip.contentView = pill
+        nonNotchGuidePanel = tip
+        tip.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self, weak tip] in
+            tip?.orderOut(nil)
+            if self?.nonNotchGuidePanel === tip { self?.nonNotchGuidePanel = nil }
+        }
+    }
+
     @objc private func screensChanged() {
         guard let updated = Self.preferredScreen() else { return }
         screen = updated
         updatePlacement()
+        syncSettingsView()
     }
 
     private func updatePlacement() {
         if stage != nil { idle.dismiss() }
         animation?.invalidate()
-        container.metrics = NotchMetrics(screen: screen, roomSize: roomSize)
+        container.metrics = NotchMetrics(screen: screen, roomSize: roomSize,
+                                         collapsedStyle: nonNotchCollapsedStyle,
+                                         headFraction: nonNotchHeadFraction)
         container.look = container.metrics.look(for: phase)
         panel.setFrame(container.metrics.panelFrame, display: true)
+        syncNonNotchWindowState()
         pointerMoved(to: NSEvent.mouseLocation)
     }
 }
@@ -1166,6 +1538,7 @@ private extension NotchController {
     @objc func agendaSleep() {
         music.stop()
         agendaSuspended = true
+        refreshRoam()
         sleepWakeTimer?.invalidate()
         celebrationRetry?.invalidate()
         if sleepStage == .sleepLoop { pauseSleepAnimation() }
@@ -1176,6 +1549,7 @@ private extension NotchController {
     @objc func agendaWake() {
         music.start()
         agendaSuspended = false
+        refreshRoam()
         if phase == .open && container.activePage == .room { resumeSleepAnimation() }
         container.roomView.refreshWindowAnimation()
         weather.refresh()
@@ -1259,6 +1633,7 @@ private extension NotchController {
         cancelDwell()
         selectPage(.room)
         if phase != .open { transition(to: .open) }
+        markAutoExpanded()
         agenda.didPresent(next)
         agendaIndex += 1
         showAgenda(next, now: now)
@@ -1268,6 +1643,7 @@ private extension NotchController {
 
     func showAgenda(_ alert: AgendaAlert, now: Date) {
         let total = agendaIndex + agenda.due(at: now).filter { $0.id != alert.id }.count
+        refreshRoam()
         container.roomView.showAgenda(alert, position: total > 1 ? "\(agendaIndex)/\(total)" : "")
     }
 
@@ -1343,6 +1719,7 @@ private extension NotchController {
         glanceTimer = nil
         agendaDismissing = false
         container.roomView.hideAgenda()
+        refreshRoam()
     }
 
     func finishAgendaBatchIfIdle() {

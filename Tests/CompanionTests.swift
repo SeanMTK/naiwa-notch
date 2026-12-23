@@ -107,6 +107,44 @@ import AppKit
         }
         precondition(jumps == 9)
         precondition(FocusCelebrationState(time:1.5,label:"",reduced:true).transition.active == 0)
-        print("PASS sleep windows, early wake, reminder restart, focus, short break, overtime, carry-over and 9 jumps")
+
+        // Feature 1: Non-notched screen two-mode collapsed behavior & draggable head clamping
+        let prefSuite = "non-notch-tests-" + UUID().uuidString
+        let testDefaults = UserDefaults(suiteName: prefSuite)!
+        defer { testDefaults.removePersistentDomain(forName: prefSuite) }
+        precondition(NonNotchCollapsedStyle.load(from: testDefaults) == .hidden)
+        precondition(NonNotchCollapsedStyle.loadHeadFraction(from: testDefaults) == 0.5)
+        NonNotchCollapsedStyle.floatingHead.save(to: testDefaults)
+        NonNotchCollapsedStyle.saveHeadFraction(0.82, to: testDefaults)
+        precondition(NonNotchCollapsedStyle.load(from: testDefaults) == .floatingHead)
+        precondition(abs(NonNotchCollapsedStyle.loadHeadFraction(from: testDefaults) - 0.82) < 0.001)
+        let nonNotchHidden = NotchMetrics(screenFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
+                                          centerX: 960, camera: CGSize(width: 190, height: 24),
+                                          roomSize: .regular, hasPhysicalNotch: false,
+                                          collapsedStyle: .hidden, headFraction: 0.5)
+        precondition(nonNotchHidden.hidesCollapsedBar)
+        precondition(nonNotchHidden.look(for: .closed).size.height <= 2)
+        precondition(nonNotchHidden.topEdgeTriggerRect.contains(CGPoint(x: 960, y: 1079)))
+        precondition(!nonNotchHidden.topEdgeTriggerRect.contains(CGPoint(x: 960, y: 1060)))
+        let nonNotchHead = NotchMetrics(screenFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
+                                        centerX: 960, camera: CGSize(width: 190, height: 24),
+                                        roomSize: .regular, hasPhysicalNotch: false,
+                                        collapsedStyle: .floatingHead, headFraction: 1.0)
+        precondition(nonNotchHead.floatingHeadFrame.maxX <= 1920 - NotchMetrics.floatingHeadMargin + 0.5)
+        precondition(abs(nonNotchHead.headFraction(forOriginX: nonNotchHead.floatingHeadFrame.minX) - 1.0) < 0.01)
+
+        // Feature 2: Auto-expand instant dismiss shortcut defaults, presets & persistence
+        let defaultShortcut = DismissShortcut.load(from: testDefaults)
+        precondition(defaultShortcut.preset == .escAndSpace && defaultShortcut.bindings.count == 2)
+        precondition(defaultShortcut.bindings.contains { $0.keyCode == 53 && $0.modifiers == 0 })
+        precondition(defaultShortcut.bindings.contains { $0.keyCode == 49 && $0.modifiers == 0 })
+        let customShortcut = DismissShortcut(preset: .custom, customKeyCode: 40, customModifiers: 2048, customLabel: "⌥K")
+        customShortcut.save(to: testDefaults)
+        let restoredShortcut = DismissShortcut.load(from: testDefaults)
+        precondition(restoredShortcut == customShortcut && restoredShortcut.displayTitle == "⌥K")
+        let offShortcut = DismissShortcut(preset: .disabled)
+        precondition(!offShortcut.isEnabled && offShortcut.bindings.isEmpty)
+
+        print("PASS sleep windows, early wake, reminder restart, focus, short break, overtime, carry-over, 9 jumps, non-notch modes and dismiss shortcut")
     }
 }

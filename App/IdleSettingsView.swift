@@ -4,6 +4,14 @@ final class IdleSettingsView: FlippedView {
     var onPreview: (() -> Bool)?
     private let preview = StyledPillButton()
     private var previewBlocked = false
+    var away = false {
+        didSet {
+            previewBlocked = false
+            preview.isEnabled = !away
+            preview.alphaValue = away ? 0.45 : 1
+            needsDisplay = true
+        }
+    }
     var changed: ((IdlePreferences) -> Void)?
     var requestFocus: (() -> Void)?
     var editingChanged: ((Bool) -> Void)?
@@ -165,7 +173,7 @@ final class IdleSettingsView: FlippedView {
         label(tr("久置免打扰", "Quiet hours"),mid+14,43)
         label(tr("奶蛙自动作息", "Auto bedtime"),mid+14,65)
         label("–",1.5*mid-4,93)
-        label(previewBlocked ? tr("奶蛙正在忙，稍后再试播吧。", "Naifrog is busy. Try again shortly.") : tr("自动作息与久置免打扰共用右侧时段。", "Bedtime and quiet hours share this schedule."),14,132,10.5,!previewBlocked)
+        label(away ? tr("奶蛙自由活动中，回座后重新计时", "Roaming · Timers restart on return") : previewBlocked ? tr("奶蛙正在忙，稍后再试播吧。", "Naifrog is busy. Try again shortly.") : tr("自动作息与久置免打扰共用右侧时段。", "Bedtime and quiet hours share this schedule."),14,132,10.5,!previewBlocked && !away)
         label(tr("点床可提前叫醒。久置演出按 Esc 退出。", "Click the bed to wake Naifrog. Press Esc to dismiss idle alerts."),14,149,10.5,true)
     }
 }

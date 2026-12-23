@@ -37,6 +37,9 @@ final class SettingsView: FlippedView {
     var onTogglePin: ((Bool) -> Void)?
     var onToggleHover: ((Bool) -> Void)?
     var onSelectRoomSize: ((RoomSize) -> Void)?
+    var onSelectCollapsedStyle: ((NonNotchCollapsedStyle) -> Void)?
+    var onChangeDismissShortcut: ((DismissShortcut) -> Void)?
+    var onRecordingShortcutChanged: ((Bool) -> Void)?
     var onSelectCalendarAction: (() -> Void)?
 
     private(set) var activeTab: SettingsTab = .general
@@ -70,6 +73,9 @@ final class SettingsView: FlippedView {
         generalPane.onTogglePin = { [weak self] value in self?.onTogglePin?(value) }
         generalPane.onToggleHover = { [weak self] value in self?.onToggleHover?(value) }
         generalPane.onSelectRoomSize = { [weak self] size in self?.onSelectRoomSize?(size) }
+        generalPane.onSelectCollapsedStyle = { [weak self] style in self?.onSelectCollapsedStyle?(style) }
+        generalPane.onChangeDismissShortcut = { [weak self] shortcut in self?.onChangeDismissShortcut?(shortcut) }
+        generalPane.onRecordingShortcutChanged = { [weak self] recording in self?.onRecordingShortcutChanged?(recording) }
 
         agendaSettings.onSelectDefaultCalendar = { [weak self] in self?.onSelectCalendarAction?() }
 
@@ -93,6 +99,7 @@ final class SettingsView: FlippedView {
 
     func selectTab(_ tab: SettingsTab) {
         if activeTab != tab {
+            if activeTab == .general { generalPane.cancelShortcutRecording() }
             if activeTab == .companion { window?.makeFirstResponder(nil) }
             if activeTab == .weather { weatherSettings.deactivate() }
             if activeTab == .calendar { agendaSettings.deactivate() }
@@ -102,6 +109,7 @@ final class SettingsView: FlippedView {
     }
 
     func resetToDefaultTab() {
+        generalPane.cancelShortcutRecording()
         weatherSettings.deactivate()
         agendaSettings.deactivate()
         activeTab = .general
@@ -122,12 +130,17 @@ final class SettingsView: FlippedView {
     }
 
     func update(theme: AppTheme, allowOvertimeFlow: Bool, pinned: Bool,
-                opensOnHover: Bool, roomSize: RoomSize) {
+                opensOnHover: Bool, roomSize: RoomSize,
+                hasPhysicalNotch: Bool = true,
+                collapsedStyle: NonNotchCollapsedStyle = .hidden,
+                dismissShortcut: DismissShortcut = .default) {
         self.theme = theme
         sidebar.update(activeTab: activeTab, theme: theme)
         updates.appearance = NSAppearance(named: theme.palette.isDark ? .darkAqua : .aqua)
         generalPane.update(theme: theme, allowOvertimeFlow: allowOvertimeFlow, pinned: pinned,
-                           opensOnHover: opensOnHover, roomSize: roomSize)
+                           opensOnHover: opensOnHover, roomSize: roomSize,
+                           hasPhysicalNotch: hasPhysicalNotch, collapsedStyle: collapsedStyle,
+                           dismissShortcut: dismissShortcut)
         needsLayout = true
         needsDisplay = true
     }
@@ -350,9 +363,17 @@ private final class GeneralSettingsPane: FlippedView {
     var onTogglePin: ((Bool) -> Void)?
     var onToggleHover: ((Bool) -> Void)?
     var onSelectRoomSize: ((RoomSize) -> Void)?
+    var onSelectCollapsedStyle: ((NonNotchCollapsedStyle) -> Void)?
+    var onChangeDismissShortcut: ((DismissShortcut) -> Void)?
+    var onRecordingShortcutChanged: ((Bool) -> Void)?
 
     private var theme: AppTheme = .darkNotch
     private var roomSize: RoomSize = .regular
+    private var hasPhysicalNotch = true
+    private var collapsedStyle: NonNotchCollapsedStyle = .hidden
+    private var dismissShortcut: DismissShortcut = .default
+    private var recordingShortcut = false
+    private var keyRecordMonitor: Any?
 
     private let darkCard = ThemeSwatchCard(option: .darkNotch)
     private let roomCard = ThemeSwatchCard(option: .cozyRoom)
@@ -367,6 +388,8 @@ private final class GeneralSettingsPane: FlippedView {
     private let hoverSwitch = CompactToggleSwitch()
     private var languageButtons: [AppLanguage: StyledPillButton] = [:]
     private var sizeButtons: [RoomSize: StyledPillButton] = [:]
+    private var collapsedStyleButtons: [NonNotchCollapsedStyle: StyledPillButton] = [:]
+    private let shortcutButton = StyledPillButton()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -409,16 +432,137 @@ private final class GeneralSettingsPane: FlippedView {
             sizeButtons[size] = btn
             addSubview(btn)
         }
+
+        for style in NonNotchCollapsedStyle.allCases {
+            let btn = StyledPillButton()
+            btn.titleText = style.title
+            btn.onClick = { [weak self] in self?.onSelectCollapsedStyle?(style) }
+            collapsedStyleButtons[style] = btn
+            addSubview(btn)
+        }
+
+        shortcutButton.font = .systemFont(ofSize: 9.8, weight: .semibold)
+        shortcutButton.toolTip = tr("自动展开时按一下立即缩回；若打字易误触可切为仅 Esc 或组合键",
+                                    "Press once to collapse auto-expanded popups. Switch to Esc Only or a combo if Space interrupts typing.")
+        shortcutButton.onClick = { [weak self] in self?.handleShortcutButtonClick() }
+        addSubview(shortcutButton)
     }
 
     required init?(coder: NSCoder) { nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) {}
+    override func mouseDown(with event: NSEvent) {
+        if recordingShortcut { cancelShortcutRecording() }
+    }
+
+    func cancelShortcutRecording() {
+        guard recordingShortcut else { return }
+        recordingShortcut = false
+        if let monitor = keyRecordMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyRecordMonitor = nil
+        }
+        onRecordingShortcutChanged?(false)
+        refreshShortcutButton()
+    }
+
+    private func beginShortcutRecording() {
+        cancelShortcutRecording()
+        recordingShortcut = true
+        onRecordingShortcutChanged?(true)
+        refreshShortcutButton()
+        keyRecordMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.recordingShortcut else { return event }
+            let code = UInt32(event.keyCode)
+            let mods = DismissShortcut.carbonModifiers(from: event.modifierFlags)
+            if code == 53 && mods == 0 {
+                self.cancelShortcutRecording()
+                return nil
+            }
+            var next = self.dismissShortcut
+            next.preset = .custom
+            next.customKeyCode = code
+            next.customModifiers = mods
+            next.customLabel = DismissShortcut.format(keyCode: code, modifiers: mods)
+            self.dismissShortcut = next
+            self.cancelShortcutRecording()
+            self.onChangeDismissShortcut?(next)
+            return nil
+        }
+    }
+
+    private func handleShortcutButtonClick() {
+        if recordingShortcut {
+            cancelShortcutRecording()
+            return
+        }
+        let menu = NSMenu()
+        func addOption(_ title: String, checked: Bool, action: @escaping () -> Void) {
+            let item = ClosureMenuItem(title: title, handler: action)
+            item.state = checked ? .on : .off
+            menu.addItem(item)
+        }
+        addOption(tr("Esc / 空格（默认）", "Esc / Space (Default)"),
+                  checked: dismissShortcut.preset == .escAndSpace) { [weak self] in
+            self?.selectShortcutPreset(.escAndSpace)
+        }
+        addOption(tr("仅 Esc（防打字误触）", "Esc Only (Typing-safe)"),
+                  checked: dismissShortcut.preset == .escOnly) { [weak self] in
+            self?.selectShortcutPreset(.escOnly)
+        }
+        addOption(tr("⌥ + 空格", "⌥ + Space"),
+                  checked: dismissShortcut.preset == .optionSpace) { [weak self] in
+            self?.selectShortcutPreset(.optionSpace)
+        }
+        menu.addItem(.separator())
+        let customTitle = dismissShortcut.preset == .custom
+            ? tr("自定义快捷键（当前 \(dismissShortcut.displayTitle)）…", "Custom (\(dismissShortcut.displayTitle))…")
+            : tr("自定义快捷键…", "Custom Shortcut…")
+        addOption(customTitle, checked: dismissShortcut.preset == .custom) { [weak self] in
+            self?.beginShortcutRecording()
+        }
+        menu.addItem(.separator())
+        addOption(tr("关闭", "Off"), checked: dismissShortcut.preset == .disabled) { [weak self] in
+            self?.selectShortcutPreset(.disabled)
+        }
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: shortcutButton.bounds.height + 2), in: shortcutButton)
+    }
+
+    private func selectShortcutPreset(_ preset: DismissShortcut.Preset) {
+        var next = dismissShortcut
+        next.preset = preset
+        dismissShortcut = next
+        refreshShortcutButton()
+        onChangeDismissShortcut?(next)
+    }
+
+    private func refreshShortcutButton() {
+        let p = theme.palette
+        if recordingShortcut {
+            shortcutButton.titleText = tr("请按键…", "Press key…")
+            shortcutButton.bgColor = p.focusAccent
+            shortcutButton.textColor = p.focusButtonText
+            shortcutButton.borderColor = p.focusAccentBorder
+            shortcutButton.hoverBGColor = p.focusAccentDeep
+        } else {
+            shortcutButton.titleText = dismissShortcut.displayTitle + " ▾"
+            shortcutButton.bgColor = p.isDark ? .hex(0x2B2823) : p.inputBG
+            shortcutButton.textColor = dismissShortcut.isEnabled ? p.primaryText : p.mutedText
+            shortcutButton.borderColor = p.border
+            shortcutButton.hoverBGColor = p.cardHoverBG
+        }
+        shortcutButton.useOutline(p, darkRadius: 5, paperWidth: 1)
+    }
 
     func update(theme: AppTheme, allowOvertimeFlow: Bool, pinned: Bool,
-                opensOnHover: Bool, roomSize: RoomSize) {
+                opensOnHover: Bool, roomSize: RoomSize,
+                hasPhysicalNotch: Bool = true,
+                collapsedStyle: NonNotchCollapsedStyle = .hidden,
+                dismissShortcut: DismissShortcut = .default) {
         self.theme = theme
         self.roomSize = roomSize
+        self.hasPhysicalNotch = hasPhysicalNotch
+        self.collapsedStyle = collapsedStyle
+        self.dismissShortcut = dismissShortcut
         let p = theme.palette
 
         darkCard.update(selected: theme == .darkNotch, palette: p)
@@ -448,6 +592,19 @@ private final class GeneralSettingsPane: FlippedView {
             btn.useOutline(p, darkRadius: 5, paperWidth: 1)
         }
 
+        for style in NonNotchCollapsedStyle.allCases {
+            guard let btn = collapsedStyleButtons[style] else { continue }
+            btn.isHidden = hasPhysicalNotch
+            let selected = style == collapsedStyle
+            btn.font = .systemFont(ofSize: 9.4, weight: selected ? .bold : .medium)
+            btn.bgColor = selected ? p.focusAccent : (p.isDark ? .hex(0x2B2823) : p.inputBG)
+            btn.textColor = selected ? p.focusButtonText : p.secondaryText
+            btn.borderColor = selected ? p.focusAccentBorder : p.border
+            btn.hoverBGColor = selected ? p.focusAccentDeep : p.cardHoverBG
+            btn.useOutline(p, darkRadius: 5, paperWidth: 1)
+        }
+
+        refreshShortcutButton()
         needsLayout = true
         needsDisplay = true
     }
@@ -465,10 +622,12 @@ private final class GeneralSettingsPane: FlippedView {
         }
     }
 
+    private var rowCount: Int { hasPhysicalNotch ? 5 : 6 }
+
     private var leftRect: CGRect {
         let padX: CGFloat = 12
         let gap: CGFloat = 12
-        let leftW = floor((bounds.width - padX * 2 - gap) * 0.44)
+        let leftW = floor((bounds.width - padX * 2 - gap) * 0.43)
         return CGRect(x: padX, y: 10, width: max(0, leftW), height: max(0, bounds.height - 20))
     }
 
@@ -481,10 +640,11 @@ private final class GeneralSettingsPane: FlippedView {
 
     private func preferenceRow(_ index: Int) -> CGRect {
         let r = rightRect
-        let headerH: CGFloat = 20
-        let gap: CGFloat = theme.palette.isDark ? 5 : 0
+        let headerH: CGFloat = 18
+        let count = rowCount
+        let gap: CGFloat = theme.palette.isDark ? (count >= 6 ? 3 : 4) : 0
         let availH = max(120, r.height - headerH)
-        let rowH = floor((availH - gap * 3) / 4)
+        let rowH = floor((availH - gap * CGFloat(count - 1)) / CGFloat(count))
         return CGRect(x: r.minX, y: r.minY + headerH + CGFloat(index) * (rowH + gap), width: r.width, height: rowH)
     }
 
@@ -495,12 +655,12 @@ private final class GeneralSettingsPane: FlippedView {
         let cardW = floor((l.width - cardGap) / 2)
         let cardH = min(98, max(76, l.height - 56))
         // Keep fixed order (Dark left, Cozy Room right) so cards never jump under cursor when clicked.
-        darkCard.frame = CGRect(x: l.minX, y: l.minY + 20, width: cardW, height: cardH)
+        darkCard.frame = CGRect(x: l.minX, y: l.minY + 18, width: cardW, height: cardH)
         roomCard.frame = darkCard.frame.offsetBy(dx: cardW + cardGap, dy: 0)
         updateLanguageButtons()
         for (index, language) in AppLanguage.allCases.enumerated() {
             languageButtons[language]?.frame = CGRect(x: l.minX + CGFloat(index) * (cardW + cardGap),
-                                                      y: darkCard.frame.maxY + 23, width: cardW, height: 20)
+                                                      y: darkCard.frame.maxY + 22, width: cardW, height: 20)
         }
 
         let r = rightRect
@@ -516,6 +676,21 @@ private final class GeneralSettingsPane: FlippedView {
         for (i, size) in RoomSize.allCases.enumerated() {
             sizeButtons[size]?.frame = CGRect(x: startX + CGFloat(i) * (pillW + pillGap),
                                               y: sizeRow.midY - 10, width: pillW, height: 20)
+        }
+
+        let shortcutRow = preferenceRow(4)
+        let shortcutW: CGFloat = min(104, max(82, floor(r.width * 0.44)))
+        shortcutButton.frame = CGRect(x: r.maxX - shortcutW - 8, y: shortcutRow.midY - 10, width: shortcutW, height: 20)
+
+        if !hasPhysicalNotch {
+            let styleRow = preferenceRow(5)
+            let stylePillW: CGFloat = min(56, max(48, floor((r.width - 82) / 2)))
+            let styleTotalW = stylePillW * 2 + 4
+            let styleStartX = r.maxX - styleTotalW - 8
+            for (i, style) in NonNotchCollapsedStyle.allCases.enumerated() {
+                collapsedStyleButtons[style]?.frame = CGRect(x: styleStartX + CGFloat(i) * (stylePillW + 4),
+                                                             y: styleRow.midY - 10, width: stylePillW, height: 20)
+            }
         }
     }
 
@@ -541,14 +716,15 @@ private final class GeneralSettingsPane: FlippedView {
         let languageTitle = AppLanguage.preferred() == .current
             ? tr("语言", "Language")
             : tr("语言 · 重启后生效", "Language · Restart to apply")
-        (languageTitle as NSString).draw(at: CGPoint(x: l.minX + 1, y: darkCard.frame.maxY + 7),
+        (languageTitle as NSString).draw(at: CGPoint(x: l.minX + 1, y: darkCard.frame.maxY + 6),
                                          withAttributes: titleAttrs)
 
+        let lastIdx = rowCount - 1
         if !p.isDark {
             p.border.setFill()
             let dividerX = (l.maxX + r.minX) / 2
             CGRect(x: dividerX - 1, y: r.minY, width: 2, height: r.height).fill()
-            let frame = NSBezierPath(rect: preferenceRow(0).union(preferenceRow(3)).insetBy(dx: 0.5, dy: 0.5))
+            let frame = NSBezierPath(rect: preferenceRow(0).union(preferenceRow(lastIdx)).insetBy(dx: 0.5, dy: 0.5))
             p.cardBG.setFill()
             frame.fill()
             p.border.setStroke()
@@ -556,16 +732,21 @@ private final class GeneralSettingsPane: FlippedView {
             frame.stroke()
         }
 
-        let rows: [(String, String)] = [
+        var rows: [(String, String)] = [
             (tr("到点心流正计时", "Extend focus time"), tr("不强制打断，手动结束", "Finish manually")),
             (tr("移开鼠标保持展开", "Keep room open"), tr("等同菜单栏固定选项", "Same as the menu bar option")),
-            (tr("悬停自动展开", "Open on hover"), tr("光标停在刘海自动打开", "Hover over the notch")),
-            (tr("小屋大小", "Size"), "")
+            (tr("悬停自动展开", "Open on hover"), tr("光标停在顶边自动打开", "Hover over the top edge")),
+            (tr("小屋大小", "Size"), ""),
+            (tr("自动展开秒缩键", "Quick dismiss"), "")
         ]
+        if !hasPhysicalNotch {
+            rows.append((tr("无刘海收起态", "Collapsed"), ""))
+        }
+
         for (idx, row) in rows.enumerated() {
             let box = preferenceRow(idx)
             if p.isDark {
-                let path = NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8)
+                let path = NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7)
                 p.cardBG.setFill()
                 path.fill()
                 p.border.setStroke()
@@ -576,22 +757,34 @@ private final class GeneralSettingsPane: FlippedView {
                 CGRect(x: box.minX + 2, y: box.minY, width: box.width - 4, height: 1).fill()
             }
 
-            let showSub = !row.1.isEmpty && box.height >= 35
+            let showSub = !row.1.isEmpty && box.height >= 34
+            let fontSize: CGFloat = box.height < 27 ? 10.2 : 10.6
             let mainAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 10.8, weight: p.isDark ? .medium : .semibold),
+                .font: NSFont.systemFont(ofSize: fontSize, weight: p.isDark ? .medium : .semibold),
                 .foregroundColor: p.primaryText
             ]
             let subAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9.0, weight: .regular),
+                .font: NSFont.systemFont(ofSize: 8.8, weight: .regular),
                 .foregroundColor: p.mutedText
             ]
-            let titleY = showSub ? (box.minY + 4.5) : (box.midY - 7)
-            (row.0 as NSString).draw(at: CGPoint(x: box.minX + 9, y: titleY), withAttributes: mainAttrs)
+            let titleY = showSub ? (box.minY + 4.0) : (box.midY - (fontSize * 0.65))
+            (row.0 as NSString).draw(at: CGPoint(x: box.minX + 8, y: titleY), withAttributes: mainAttrs)
             if showSub {
-                (row.1 as NSString).draw(at: CGPoint(x: box.minX + 9, y: box.minY + 18.5), withAttributes: subAttrs)
+                (row.1 as NSString).draw(at: CGPoint(x: box.minX + 8, y: box.minY + 18.0), withAttributes: subAttrs)
             }
         }
     }
+}
+
+private final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(trigger), keyEquivalent: "")
+        self.target = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc private func trigger() { handler() }
 }
 
 private final class ThemeSwatchCard: NSControl {

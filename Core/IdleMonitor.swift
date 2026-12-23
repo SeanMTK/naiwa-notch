@@ -148,10 +148,18 @@ final class IdleMonitor: NSObject {
         schedule()
     }
 
+    private var away = false
+
+    func setAway(_ value: Bool) {
+        guard away != value else { return }
+        away = value
+        schedule()
+    }
+
     private func schedule() {
         timer?.invalidate()
         dismiss()
-        guard preferences.enabled else { return }
+        guard !away, preferences.enabled else { return }
         let timer = Timer(timeInterval:1, repeats:true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
         }
@@ -161,7 +169,7 @@ final class IdleMonitor: NSObject {
     }
 
     func preview() -> Bool {
-        guard !showing, !sleeping, !screenLocked, onConsole, !displayOff, !busy() else { return false }
+        guard !away, !showing, !sleeping, !screenLocked, onConsole, !displayOff, !busy() else { return false }
         previewing = true
         showing = true
         present()
@@ -204,7 +212,7 @@ final class IdleMonitor: NSObject {
     }
 
     private func sample() {
-        guard !sleeping, preferences.enabled else { return }
+        guard !away, !sleeping, preferences.enabled else { return }
         let locked = screenLocked || sessionLocked
         if previewing {
             if locked || displayOff { dismiss() }
@@ -245,6 +253,8 @@ final class IdleMonitor: NSObject {
             present()
         }
     }
+
+    static func isFullScreen() -> Bool { fullScreen() }
 
     private static func fullScreen() -> Bool {
         guard let app = NSWorkspace.shared.frontmostApplication,

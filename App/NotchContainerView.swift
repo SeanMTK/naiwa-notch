@@ -218,8 +218,9 @@ final class NotchContainerView: FlippedView {
     }
 
     func containsScreenPoint(_ point: CGPoint) -> Bool {
-        outline(in: notchRect).contains(CGPoint(x: point.x - metrics.panelFrame.minX,
-                                                y: metrics.panelFrame.maxY - point.y))
+        if metrics.hidesCollapsedBar && look.roomAlpha <= 0.01 { return false }
+        return outline(in: notchRect).contains(CGPoint(x: point.x - metrics.panelFrame.minX,
+                                                       y: metrics.panelFrame.maxY - point.y))
     }
 
     override func layout() {
@@ -294,8 +295,9 @@ final class NotchContainerView: FlippedView {
         syncCollapsedOverlayGeometry()
 
         let isCollapsed = look.roomAlpha <= 0.01
-        collapsedOverlay.isHidden = !isCollapsed
-        collapsedOverlay.musicHead.collapsed = isCollapsed && !frogAway
+        let hideBar = metrics.hidesCollapsedBar && isCollapsed
+        collapsedOverlay.isHidden = !isCollapsed || hideBar
+        collapsedOverlay.musicHead.collapsed = isCollapsed && !hideBar && !frogAway
         expandedHost.isHidden = isCollapsed
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -459,7 +461,7 @@ final class NotchContainerView: FlippedView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if look.roomAlpha <= 0.01 {
-            layer?.backgroundColor = NSColor.black.cgColor
+            layer?.backgroundColor = metrics.hidesCollapsedBar ? NSColor.clear.cgColor : NSColor.black.cgColor
         } else if activePage == .room {
             layer?.backgroundColor = (theme == .darkNotch ? theme.palette.canvasBG : PaperAppearance.background).cgColor
         } else {
@@ -474,7 +476,7 @@ final class NotchContainerView: FlippedView {
         maskLayer.frame = bounds
         maskLayer.path = outlineCGPath(in: notchRect)
         if look.roomAlpha <= 0.01 {
-            layer?.backgroundColor = NSColor.black.cgColor
+            layer?.backgroundColor = metrics.hidesCollapsedBar ? NSColor.clear.cgColor : NSColor.black.cgColor
         } else if activePage == .room {
             layer?.backgroundColor = (theme == .darkNotch ? theme.palette.canvasBG : PaperAppearance.background).cgColor
         } else {

@@ -34,6 +34,11 @@ partial class Room
             for (int i = 0; i < 25; i++) Require(Load(theme + "exit" + i).PixelHeight == 204, "exit");
         }
         for (int i = 0; i < 180; i++) Require(Load("knock" + i).PixelWidth == 336, "tap");
+        foreach (var prefix in new[] { "light", "dark" })
+            foreach (var (clip,count) in new[] { ("leave",63), ("return",20), ("sip",71), ("lift",164), ("tuck",57) })
+                for (int i = 0; i < count; i++) Require(File.Exists(Asset(prefix + clip + i)), clip);
+        foreach (var (clip,count) in new[] { ("idle",92), ("window",63), ("rest",64), ("turn",13), ("step",32) })
+            for (int i = 0; i < count; i++) Require(File.Exists(Asset("roam"+clip+i)), clip);
         foreach (var sound in taps) sound.Load();
         prefs.Flow = true; end = Now.AddSeconds(-2); Tick();
         Require(Clock().StartsWith("+"), "flow");
@@ -41,5 +46,43 @@ partial class Room
         Require(end == default && pending.Count == 0, "break");
         StartShow(true); StageTick(); ReturnHome(); returning = 0; returnFrom = 0; StageTick();
         Require(stage == null && Opacity == 1, "return");
+        Open("home");
+        prefs.Water = 30;
+        pending.Enqueue("water");
+        pending.Enqueue("move");
+        Require(ClickWalker(new System.Windows.Point(425,115)) && !Away && question == 0, "ask seat");
+        VisitPlace(Visit.Leave);
+        Require(Away && pending.Count == 0 && water == DateTime.MaxValue, "leave");
+        elapsed=4; RenderVisit();
+        Require(visit == Visit.Rest && hold >= 5 && hold <= 15, "pause");
+        VisitPlace(Visit.Window);
+        elapsed=1; RenderVisit();
+        var x = frogX;
+        Open("settings"); TickVisit(); Open("home");
+        Require(frogX == x && Away, "pause on page switch");
+        elapsed=30; RenderVisit();
+        Require(ClickWalker(new System.Windows.Point(350,120)) && visit == Visit.Water, "manual sip");
+        elapsed=30; RenderVisit();
+        Require(visit == Visit.Rest && water == DateTime.MaxValue, "stay by water");
+        Require(ClickWalker(new System.Windows.Point(425,115)) && visit == Visit.Return, "chair");
+        elapsed=walkSeconds+0.9; RenderVisit();
+        Require(Away && water == DateTime.MaxValue, "remain paused while hopping");
+        elapsed=30; RenderVisit();
+        Require(!Away && water > Now.AddSeconds(1799) && move == DateTime.MaxValue, "restart");
+        prefs.Water = 0;
+        ResetSeat();
+        Require(prefs.CollapsedMode == "hidden" && prefs.DismissKey == "esc_space", "collapsed & shortcut defaults");
+        Require(DismissBindings(prefs).Length == 2, "esc+space bindings");
+        prefs.DismissKey = "esc"; Require(DismissBindings(prefs).Length == 1, "esc binding");
+        prefs.DismissKey = "alt_space"; Require(DismissBindings(prefs).Length == 1, "alt+space binding");
+        prefs.DismissKey = "off"; Require(DismissBindings(prefs).Length == 0, "off bindings");
+        prefs.DismissKey = "esc_space";
+        Require(HeadLeftFor(0) < HeadLeftFor(0.5) && HeadLeftFor(0.5) < HeadLeftFor(1), "draggable head bounds");
+        prefs.Water = 30; Play("water", automatic: true);
+        Require(autoExpanded && busy && page == "home", "auto expanded");
+        DismissAutoExpanded();
+        Require(!autoExpanded && !busy && !confirm && page == "", "instant dismiss collapsed");
+        Require(water > Now.AddMinutes(25), "water countdown reset on dismiss");
+        prefs.Water = 0;
     }
 }

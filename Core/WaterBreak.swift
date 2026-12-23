@@ -17,7 +17,12 @@ struct WaterBreak {
 
     let time: TimeInterval
 
-    init(at time: TimeInterval) { self.time = time }
+    private let pushOff: Bool
+
+    init(at time: TimeInterval, pushOff: Bool = false) {
+        self.time = time
+        self.pushOff = pushOff
+    }
 
     private func ease(_ start: Double, _ end: Double) -> CGFloat {
         let x = min(1, max(0, (time - start) / (end - start)))
@@ -130,7 +135,9 @@ struct WaterBreak {
         let swing = side * facing * 0.38 * cos(step * .pi) * walking
         let rest = CGFloat.pi / 2 - 0.16 * facing + swing
         let seatedAngle: CGFloat = side < 0 ? atan2(28.0, 61.0) : 0.65
-        let angle = rest + seated * (seatedAngle - rest)
+        let press = pushOff ? ease(0.06, 0.29) - ease(0.37, 0.78) : 0
+        let atRest = rest + seated * (seatedAngle - rest)
+        let angle = atRest + press * ((side < 0 ? 1.74 : 1.29) - atRest)
         let tuck = side > 0 ? 37 * seated : 0
         let root = CGPoint(x: hip.x + side * (24 * sideView + 45 * front) - tuck,
                            y: hip.y - 60)

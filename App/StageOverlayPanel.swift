@@ -7,9 +7,10 @@ final class StageOverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     private let stage: StageCanvas
     private var gesture = ReturnGesture()
-    private var hotKey: EventHotKeyRef?
+    private var hotKeys: [EventHotKeyRef] = []
     private var handler: EventHandlerRef?
     private var escapeTimer: Timer?
+    private var fallbackBindings: [(UInt32, UInt32)] = []
     private var show = BreakoutShow()
     private var animation: Timer?
     private var start: TimeInterval = 0
@@ -37,10 +38,10 @@ final class StageOverlayPanel: NSPanel {
         stage.onClick = { [weak self] in self?.requestReturn() }
     }
 
-    func begin(preview: Bool, muted: Bool) {
+    func begin(preview: Bool, muted: Bool, dismissBindings: [(UInt32, UInt32)] = [(UInt32(kVK_Escape), 0)]) {
         self.preview = preview
         if !muted { sound = KnockSound() }
-        installEscape()
+        installDismissKeys(dismissBindings)
         start = ProcessInfo.processInfo.systemUptime
         let timer = Timer(timeInterval: 1.0/30, repeats:true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -77,12 +78,13 @@ final class StageOverlayPanel: NSPanel {
     }
 
     func finish() {
-        if let hotKey { UnregisterEventHotKey(hotKey) }
+        for hotKey in hotKeys { UnregisterEventHotKey(hotKey) }
+        hotKeys.removeAll()
         if let handler { RemoveEventHandler(handler) }
-        hotKey = nil
         handler = nil
         escapeTimer?.invalidate()
         escapeTimer = nil
+        fallbackBindings.removeAll()
         animation?.invalidate()
         animation = nil
         sound?.stop()
@@ -104,7 +106,8 @@ final class StageOverlayPanel: NSPanel {
         if pass != ignoresMouseEvents { ignoresMouseEvents = pass }
     }
 
-    private func installEscape() {
+    private func installDismissKeys(_ bindings: [(UInt32, UInt32)]) {
+        guard !bindings.isEmpty else { return }
         var event = EventTypeSpec(eventClass:OSType(kEventClassKeyboard), eventKind:UInt32(kEventHotKeyPressed))
         let target = GetApplicationEventTarget()
         let installed = InstallEventHandler(target, { _, event, context in
@@ -112,17 +115,45 @@ final class StageOverlayPanel: NSPanel {
             var key = EventHotKeyID()
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                 nil, MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
-                key.signature == 0x4e414946, key.id == 1 else { return OSStatus(eventNotHandledErr) }
+                key.signature == 0x4e414946 else { return OSStatus(eventNotHandledErr) }
             let panel = Unmanaged<StageOverlayPanel>.fromOpaque(context).takeUnretainedValue()
             DispatchQueue.main.async { [weak panel] in panel?.requestReturn() }
             return noErr
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        let id = EventHotKeyID(signature:0x4e414946,id:1)
-        if installed == noErr && RegisterEventHotKey(UInt32(kVK_Escape),0,id,target,0,&hotKey) == noErr { return }
-        // Fallback when another application has already registered Escape.
-        escapeTimer = Timer.scheduledTimer(withTimeInterval:0.03,repeats:true) { [weak self] _ in
-            if CGEventSource.keyState(.combinedSessionState,key:CGKeyCode(kVK_Escape)) {
-                MainActor.assumeIsolated { self?.requestReturn() }
+        var uncaptured: [(UInt32, UInt32)] = []
+        if installed == noErr {
+            for (idx, binding) in bindings.enumerated() {
+                var ref: EventHotKeyRef?
+                let id = EventHotKeyID(signature: 0x4e414946, id: UInt32(idx + 1))
+                if RegisterEventHotKey(binding.0, binding.1, id, target, 0, &ref) == noErr, let ref {
+                    hotKeys.append(ref)
+                } else {
+                    uncaptured.append(binding)
+                }
+            }
+        } else {
+            uncaptured = bindings
+        }
+        if !uncaptured.isEmpty {
+            fallbackBindings = uncaptured
+            // Fallback when another application has already registered the key.
+            escapeTimer = Timer.scheduledTimer(withTimeInterval:0.03,repeats:true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let flags = NSEvent.modifierFlags
+                    var carbonMask: UInt32 = 0
+                    if flags.contains(.command) { carbonMask |= UInt32(cmdKey) }
+                    if flags.contains(.option) { carbonMask |= UInt32(optionKey) }
+                    if flags.contains(.control) { carbonMask |= UInt32(controlKey) }
+                    if flags.contains(.shift) { carbonMask |= UInt32(shiftKey) }
+                    for binding in self.fallbackBindings {
+                        guard CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(binding.0)) else { continue }
+                        if binding.1 == 0 ? (carbonMask == 0) : (carbonMask == binding.1) {
+                            self.requestReturn()
+                            return
+                        }
+                    }
+                }
             }
         }
     }

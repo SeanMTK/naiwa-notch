@@ -25,11 +25,145 @@ partial class Room
 {
     [StructLayout(LayoutKind.Sequential)] struct Input { public uint size, tick; }
     [StructLayout(LayoutKind.Sequential)] struct Rect32 { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct Point32 { public int x, y; }
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Input input);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point32 pt);
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect32 bounds);
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+
+    const int WmHotKey = 0x0312;
+    const uint ModAlt = 0x0001, ModControl = 0x0002, ModShift = 0x0004, ModWin = 0x0008, ModNoRepeat = 0x4000;
+    const uint VkEscape = 0x1B, VkSpace = 0x20;
+    readonly System.Collections.Generic.List<int> activeHotKeys = new();
+    IntPtr hotKeyHwnd;
+
+    bool IsCursorAtTopCenterEdge()
+    {
+        if (!GetCursorPos(out var pt)) return false;
+        var matrix = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice;
+        double x = matrix.HasValue ? pt.x * matrix.Value.M11 : pt.x;
+        double y = matrix.HasValue ? pt.y * matrix.Value.M22 : pt.y;
+        var area = SystemParameters.WorkArea;
+        double center = area.Left + area.Width / 2;
+        return y <= area.Top + 2 && Math.Abs(x - center) <= 95;
+    }
+
+    internal static (uint Mod, uint Vk)[] DismissBindings(Preferences p) => p.DismissKey switch
+    {
+        "esc_space" => new[] { (0u, VkEscape), (0u, VkSpace) },
+        "esc" => new[] { (0u, VkEscape) },
+        "alt_space" => new[] { (ModAlt, VkSpace) },
+        "custom" when p.DismissVk != 0 => new[] { (p.DismissMod, p.DismissVk) },
+        _ => Array.Empty<(uint, uint)>()
+    };
+
+    string FormatDismissKey(Preferences p)
+    {
+        if (!string.IsNullOrEmpty(p.DismissLabel)) return p.DismissLabel;
+        var parts = new System.Collections.Generic.List<string>();
+        if ((p.DismissMod & ModControl) != 0) parts.Add("Ctrl");
+        if ((p.DismissMod & ModAlt) != 0) parts.Add("Alt");
+        if ((p.DismissMod & ModShift) != 0) parts.Add("Shift");
+        if ((p.DismissMod & ModWin) != 0) parts.Add("Win");
+        var key = System.Windows.Input.KeyInterop.KeyFromVirtualKey((int)p.DismissVk);
+        parts.Add(key == System.Windows.Input.Key.Space ? T("空格", "Space") : key.ToString());
+        return string.Join("+", parts);
+    }
+
+    void HookHotKeys()
+    {
+        hotKeyHwnd = new WindowInteropHelper(this).Handle;
+        if (hotKeyHwnd == IntPtr.Zero) return;
+        HwndSource.FromHwnd(hotKeyHwnd)?.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+        {
+            if (msg == WmHotKey && activeHotKeys.Contains(wParam.ToInt32()))
+            {
+                handled = true;
+                Dispatcher.InvokeAsync(DismissAutoExpanded);
+            }
+            return IntPtr.Zero;
+        });
+        SyncDismissHotKeys();
+    }
+
+    void ClearDismissHotKeys()
+    {
+        if (hotKeyHwnd != IntPtr.Zero)
+        {
+            foreach (var id in activeHotKeys) UnregisterHotKey(hotKeyHwnd, id);
+        }
+        activeHotKeys.Clear();
+    }
+
+    void SyncDismissHotKeys()
+    {
+        ClearDismissHotKeys();
+        if (testing || hotKeyHwnd == IntPtr.Zero || recordingShortcut) return;
+        bool shouldArm = stage != null || (autoExpanded && page == "home");
+        if (!shouldArm) return;
+        int id = 9101;
+        foreach (var (mod, vk) in DismissBindings(prefs))
+        {
+            if (RegisterHotKey(hotKeyHwnd, id, mod | ModNoRepeat, vk))
+                activeHotKeys.Add(id);
+            id++;
+        }
+    }
+
+    void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!recordingShortcut) return;
+        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+        if (key is System.Windows.Input.Key.LeftCtrl or System.Windows.Input.Key.RightCtrl
+            or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt
+            or System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift
+            or System.Windows.Input.Key.LWin or System.Windows.Input.Key.RWin)
+            return;
+        e.Handled = true;
+        var mods = System.Windows.Input.Keyboard.Modifiers;
+        if (key == System.Windows.Input.Key.Escape && mods == System.Windows.Input.ModifierKeys.None)
+        {
+            recordingShortcut = false;
+            Open("settings");
+            return;
+        }
+        uint winMod = 0;
+        if (mods.HasFlag(System.Windows.Input.ModifierKeys.Alt)) winMod |= ModAlt;
+        if (mods.HasFlag(System.Windows.Input.ModifierKeys.Control)) winMod |= ModControl;
+        if (mods.HasFlag(System.Windows.Input.ModifierKeys.Shift)) winMod |= ModShift;
+        if (mods.HasFlag(System.Windows.Input.ModifierKeys.Windows)) winMod |= ModWin;
+        prefs.DismissKey = "custom";
+        prefs.DismissMod = winMod;
+        prefs.DismissVk = (uint)System.Windows.Input.KeyInterop.VirtualKeyFromKey(key);
+        prefs.DismissLabel = "";
+        prefs.DismissLabel = FormatDismissKey(prefs);
+        recordingShortcut = false;
+        Save();
+        SyncDismissHotKeys();
+        Open("settings");
+    }
+
+    internal void DismissAutoExpanded()
+    {
+        if (stage != null)
+        {
+            ReturnHome();
+            return;
+        }
+        if (animation == "water" && (busy || confirm)) water = Now.AddMinutes(prefs.Water);
+        if (animation == "move" && (busy || confirm)) move = Now.AddMinutes(prefs.Move);
+        alert = null;
+        completed = null;
+        pending.Clear();
+        confirm = busy = autoExpanded = false;
+        ClearDismissHotKeys();
+        timer.Interval = TimeSpan.FromMilliseconds(prefs.Hover ? 100 : 250);
+        Open("");
+    }
     static bool FullScreen()
     {
         var win = GetForegroundWindow();
@@ -79,11 +213,12 @@ partial class Room
         }
         TimeField(T("入睡", "Bedtime"), prefs.Bed, v => prefs.Bed = v);
         TimeField(T("起床", "Wake up"), prefs.Wake, v => prefs.Wake = v);
+        AwayNote();
         Minutes(T("离席敲屏（分钟，0 关闭）", "Idle minutes (0 off)"), prefs.Idle, n => prefs.Idle = n, 0, 1440);
         row = Row();
         Toggle(T("悬停展开", "Hover"), prefs.Hover, v => prefs.Hover = v);
         Toggle(T("心流超时", "Overtime"), prefs.Flow, v => prefs.Flow = v);
-        ButtonOn(row, T("试播敲屏", "Preview taps"), () => StartShow(true));
+        if (!Away) ButtonOn(row, T("试播敲屏", "Preview taps"), () => StartShow(true));
         row = Row();
         foreach (var (size, text) in new[] { (512, T("紧凑", "Small")), (560, T("标准", "Regular")), (640, T("宽敞", "Large")) })
             ButtonOn(row, (prefs.Size == size ? "✓ " : "") + text, () => { prefs.Size = size; Save(); Open("routine"); });
@@ -93,14 +228,13 @@ partial class Room
     {
         if (sleep == asleep) return;
         asleep = sleep;
-        water = Now.AddMinutes(prefs.Water);
-        move = Now.AddMinutes(prefs.Move);
+        ResetSeat();
         if (page == "home" && !busy && !confirm) Open("home");
     }
 
     void StartShow(bool demo)
     {
-        if (stage != null || busy || confirm) return;
+        if (Away || asleep || stage != null || busy || confirm || alert != null) return;
         preview = demo;
         idleShown = true;
         returning = -1;
@@ -135,6 +269,7 @@ partial class Room
         canvas.Children.Add(actor); canvas.Children.Add(speech);
         stage.MouseLeftButtonDown += (_, _) => ReturnHome();
         stage.Show();
+        SyncDismissHotKeys();
         timer.Interval = TimeSpan.FromMilliseconds(50);
         show.Restart();
     }
@@ -157,8 +292,9 @@ partial class Room
             if (t <= 0)
             {
                 Opacity = 1; stage.Close(); stage = null; show.Stop();
+                ClearDismissHotKeys();
                 timer.Interval = TimeSpan.FromMilliseconds(250);
-                Open(preview ? "routine" : "home"); return;
+                Open(preview ? "routine" : ""); return;
             }
         }
         int frame = (int)(t * 20);
