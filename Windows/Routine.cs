@@ -51,7 +51,7 @@ partial class Room
         double y = matrix.HasValue ? pt.y * matrix.Value.M22 : pt.y;
         var area = SystemParameters.WorkArea;
         double center = area.Left + area.Width / 2;
-        return y >= area.Top-1 && y <= area.Top + 3 && Math.Abs(x - center) <= 90;
+        return y >= area.Top - 1 && y <= area.Top + 3 && Math.Abs(x - center) <= 90;
     }
 
     internal static (uint Mod, uint Vk)[] DismissBindings(Preferences p) => p.DismissKey switch
@@ -190,12 +190,12 @@ partial class Room
     DateTime activeSince = Now;
 
     Point32 previousMouse;
-    DateTime lastMouse=Now;
+    DateTime lastMouse = Now;
     double InactiveSeconds()
     {
         if (prefs.Typing || !GetCursorPos(out var point)) return IdleSeconds();
-        if (point.x!=previousMouse.x || point.y!=previousMouse.y) { lastMouse=Now; previousMouse=point; }
-        return (Now-lastMouse).TotalSeconds;
+        if (point.x != previousMouse.x || point.y != previousMouse.y) { lastMouse = Now; previousMouse = point; }
+        return (Now - lastMouse).TotalSeconds;
     }
 
     void SleepNow(bool sleep)

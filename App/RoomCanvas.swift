@@ -951,7 +951,7 @@ final class RoomCanvas: FlippedView {
             walk.draw(in:context.cgContext, bounds:bounds)
             context.restoreGraphicsState()
         }
-        if let celebration = focusCelebration, !celebration.label.isEmpty {
+        if let celebration = focusCelebration {
             drawCelebrationBadge(celebration, in: layout)
         }
 
@@ -1148,6 +1148,7 @@ final class RoomCanvas: FlippedView {
             }
         }
 
+        guard !celebration.label.isEmpty else { return }
         // Cozy pill badge floating near the frog
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),

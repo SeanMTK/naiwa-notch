@@ -5,6 +5,7 @@ dotnet publish Windows/Naifrog.csproj -p:Version=$version -c Release -o build/wi
 if ($LASTEXITCODE) { throw 'Publish failed' }
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /DAppVersion=$version Windows/Setup.iss
 if ($LASTEXITCODE) { throw 'Packaging failed' }
+if ((Get-Item build/dist/Naifrog-Windows-x64.exe).Length -gt 180000000) { throw "Installer exceeds the existing updater's download limit" }
 $test = Join-Path $env:RUNNER_TEMP 'Installed'
 $p = Start-Process build/dist/Naifrog-Windows-x64.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$test`"" -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw 'Installation failed' }

@@ -2,8 +2,8 @@
 set -euxo pipefail
 [[ "$GITHUB_ACTIONS" == true ]]
 cd "$RUNNER_TEMP"
-curl -fsSL --retry 3 https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.1/Naifrog-universal.dmg -o old.dmg
-echo 'dd0ae5cb6abde3d2baa2fc5fbc47c28a96ac3a32c6cce893ec964eeff43ad292  old.dmg' | shasum -a256 -c -
+curl -fsSL --retry 3 https://github.com/xuyanggao81-gif/naiwa-notch/releases/download/v0.2.2/Naifrog-universal.dmg -o old.dmg
+echo '5ea7c6ed7949723334e6f1e5d52297bc978797bf8a4c0a0db3c5cb1ddff94ce5  old.dmg' | shasum -a256 -c -
 mkdir mnt
 hdiutil attach -readonly -nobrowse -mountpoint "$PWD/mnt" old.dmg
 app="$HOME/Applications/奶蛙.app"
@@ -32,16 +32,16 @@ echo "Old process $old"
 Check.app/Contents/MacOS/Check "$app" &
 probe=$!
 for i in {1..120}; do
-  if [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" || true)" == "0.2.2" ]]; then break; fi
+  if [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" || true)" == "0.2.3" ]]; then break; fi
   if ! kill -0 "$probe" 2>/dev/null; then wait "$probe"; break; fi
   sleep 1
 done
 sleep 8
-[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "0.2.2" ]]
+[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "0.2.3" ]]
 codesign --verify --deep --strict "$app"
 new=$(pgrep -f "/Contents/MacOS/Naifrog" | head -1)
 [[ "$old" != "$new" ]]
 grep -q 'Upgrade fixture' "$data/todos.json"
 [[ "$(defaults read local.naifrog.room naifrogLanguage)" == en ]]
 [[ "$(defaults read local.naifrog.room appTheme)" == darkNotch ]]
-echo "PASS Sparkle 0.2.1 -> 0.2.2, relaunched $old -> $new, tasks, theme and language preserved"
+echo "PASS Sparkle 0.2.2 -> 0.2.3, relaunched $old -> $new, tasks, theme and language preserved"

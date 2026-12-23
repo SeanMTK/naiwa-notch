@@ -18,11 +18,12 @@ This public beta has yet to be notarized by Apple. If macOS cannot verify the de
 
 **[Download for Windows 10 (2004+) / 11 x64 (EXE)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-Windows-x64.exe)**
 
-Run the installer and launch Naifrog from Start. Hover over the frog at the top of the primary display. Click the desk for focus, the weights for exercise, the water cooler for a drink or the bed for a nap. Use Settings for reminders, dark mode, English and updates. The tray icon also provides an exit menu.
+Launch Naifrog from Start. Hover at the top center of the primary display for 0.2 seconds or click the tray icon. The room hides completely by default on screens without a notch. Choose **Settings → General → Top Head** to keep a draggable frog visible. Click the middle of the top bar to close.
 
-- **Reminders & focus** · Choose 5, 15, 30 or 60 minutes for water and movement. Enter 0 to turn them off. Start a session from Tasks, pause it, take a short break or enable overtime in Routine.
-- **Calendar** · Set a task time in HH:mm. Calendar supports local events, .ics export and opt-in access to classic Outlook’s default calendar. The app reads eight days, refreshes every five minutes and writes only via “Create in Outlook”. New Outlook users can import .ics files. Disconnecting removes cached Outlook entries.
-- **Room** · Choose a city under Weather for Open-Meteo forecasts. Search text and selected coordinates are sent to Open-Meteo. Click the window to change the scene. Use ♫ for players that publish Windows media sessions. Routine includes automatic sleep and idle knocks with a mute option.
+- **Reminders and focus** · Select the bell to enable water or exercise reminders. Drag the ring, use the wheel or pick a preset. Click the speech bubble after a scheduled reminder or preview. Click the desk to link a task, start focus or enable overtime.
+- **Tasks and calendar** · Enter HH:mm for a task alert. Create events with + and export .ics files. Connecting classic Outlook reads eight days of events from the default calendar every five minutes. Only “Save to Outlook” writes to it. Disconnecting removes the cached entries.
+- **Room** · Click the frog to leave the chair. Water, exercise and idle reminders restart on return. Click the bed to sleep or wake up. Select a city under Weather for Open-Meteo forecasts. Search text and the chosen coordinates are sent to Open-Meteo. Rain sound is optional. The music button controls Windows media sessions.
+- **Upgrade** · Use Check for Updates in the tray menu or quit and run the new installer. Tasks and preferences stay on the device.
 
 Windows may warn about an unknown publisher because this installer lacks an Authenticode signature.
 

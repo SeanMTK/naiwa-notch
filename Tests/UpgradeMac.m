@@ -9,7 +9,7 @@
 - (void)showUserInitiatedUpdateCheckWithCancellation:(void (^)(void))cancel {}
 - (void)showUpdateFoundWithAppcastItem:(SUAppcastItem *)item state:(SPUUserUpdateState *)state reply:(void (^)(SPUUserUpdateChoice))reply {
     NSLog(@"Found %@ (%@)", item.displayVersionString, item.versionString);
-    if (![item.displayVersionString isEqual:@"0.2.2"]) exit(12);
+    if (![item.displayVersionString isEqual:@"0.2.3"]) exit(12);
     reply(SPUUserUpdateChoiceInstall);
 }
 - (void)showUpdateReleaseNotesWithDownloadData:(SPUDownloadData *)data {}
@@ -32,7 +32,7 @@ int main(int argc, char **argv) {
         if (argc!=2 || !getenv("GITHUB_ACTIONS")) return 1;
         [NSApplication sharedApplication];
         NSBundle *app=[NSBundle bundleWithPath:@(argv[1])];
-        if (![app.bundleIdentifier isEqual:@"local.naifrog.room"] || ![[app objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"0.2.1"]) return 2;
+        if (![app.bundleIdentifier isEqual:@"local.naifrog.room"] || ![[app objectForInfoDictionaryKey:@"CFBundleShortVersionString"] isEqual:@"0.2.2"]) return 2;
         Driver *driver=[Driver new];
         SPUUpdater *updater=[[SPUUpdater alloc] initWithHostBundle:app applicationBundle:app userDriver:driver delegate:nil];
         NSError *error=nil;

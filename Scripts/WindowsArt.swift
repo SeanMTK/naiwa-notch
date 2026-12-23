@@ -16,7 +16,7 @@ import AppKit
         if CommandLine.arguments.contains("--controls") { return }
         let room = RoomCanvas(metrics:metrics, artwork:art)
         let gap = room.roomLayout.gapUnits
-        let w = 560, h = 204
+        let w = 1120, h = 408
         let stage = BreakoutStage(metrics: metrics, room: room.roomLayout)
         let show = BreakoutShow()
         if AppLanguage.current != .english {
@@ -75,18 +75,34 @@ import AppKit
                 try autoreleasepool {
                     let c = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
                                       space:CGColorSpace(name:CGColorSpace.sRGB)!,
-                                      bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-                    c.translateBy(x:0,y:236)
-                    c.scaleBy(x:1,y:-1)
+                                      bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!
+                    c.translateBy(x:0,y:472)
+                    c.scaleBy(x:2,y:-2)
                     NSGraphicsContext.saveGraphicsState()
                     NSGraphicsContext.current = NSGraphicsContext(cgContext:c,flipped:true)
                     room.draw(room.bounds)
                     NSGraphicsContext.restoreGraphicsState()
                     let pixels = c.data!.bindMemory(to:UInt32.self, capacity:w*h)
-                    if base.isEmpty { base = Array(UnsafeBufferPointer(start:pixels,count:w*h)) }
-                    else { for i in base.indices where pixels[i] == base[i] { pixels[i] = 0 } }
-                    let png = NSBitmapImageRep(cgImage:c.makeImage()!).representation(using:.png, properties:[:])!
-                    try png.write(to:root.appendingPathComponent(prefix + name + ".png"))
+                    if base.isEmpty {
+                        base = Array(UnsafeBufferPointer(start:pixels,count:w*h))
+                        let png = NSBitmapImageRep(cgImage:c.makeImage()!).representation(using:.png, properties:[:])!
+                        try png.write(to:root.appendingPathComponent(prefix + name + ".png"))
+                        return
+                    }
+                    // Leave the repeated pixels intact for solid compression across
+                    // frames. Each span is (offset, count, Pbgra32 pixels), in UInt32s.
+                    var spans: [UInt32] = [UInt32(w),UInt32(h)]
+                    var i = 0
+                    while i < base.count {
+                        if pixels[i] == base[i] { i += 1; continue }
+                        let start = i
+                        while i < base.count && pixels[i] != base[i] { i += 1 }
+                        spans.append(UInt32(start))
+                        spans.append(UInt32(i-start))
+                        spans.append(contentsOf:UnsafeBufferPointer(start:pixels+start,count:i-start))
+                    }
+                    let data = spans.withUnsafeBytes { Data($0) }
+                    try data.write(to:root.appendingPathComponent(prefix + name + ".frame"))
                 }
             }
             try render("")
@@ -157,6 +173,7 @@ import AppKit
                     try render("tuck" + String(i))
                 }
             }
+            room.bedtimeSleep = nil
             let bed = BedtimeSleep(stage:.goToBed,time:0,gapUnits:gap)
             let times = ["water":WaterBreak.duration,"move":DumbbellFly(at:0,gapUnits:gap).duration,
                          "jump":FocusCelebrationState.duration,"bed":bed.goToBedDuration,

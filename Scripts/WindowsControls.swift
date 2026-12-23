@@ -64,6 +64,18 @@ import AppKit
                                       remindersView:reminders,settingsView:settings)
         host.look = metrics.look(for:.open)
         let room = host.roomView
+        if language == "zh" {
+            let head = MusicHeadView(head:art.head)
+            head.frame = CGRect(x:0,y:0,width:28,height:28)
+            head.setState(false)
+            try render("music-head",head)
+            let strike = FrogStrikeOverlayView(frame:CGRect(x:0,y:0,width:30,height:30))
+            for i in 0..<34 {
+                let from = CGPoint(x:15-i*2,y:15)
+                strike.activeFrames = [.init(itemID:UUID(),lineStart:from,lineEnd:CGPoint(x:15+i*2,y:15),progress:0.5)]
+                try render("strike"+String(i),strike)
+            }
+        }
         for theme in AppTheme.allCases {
             let dark = theme == .darkNotch
             prefix = (dark ? "dark" : "light") + language + "-"
@@ -104,6 +116,11 @@ import AppKit
             record("room.okMove",room.exportTargets["ok"]!.frame.offsetBy(dx:0,dy:-32))
             room.reminderConfirmation = nil
             room.isInteractive = false
+            host.activePage = .music
+            host.layout()
+            host.musicView.theme = theme
+            host.musicView.update(nil)
+            try render("music-empty",host.musicView,skipping:host.musicView.subviews)
             host.activePage = .settings
             host.layout()
             settings.update(theme:theme,allowOvertimeFlow:false,pinned:false,opensOnHover:true,

@@ -18,7 +18,7 @@ jobs:
           key: scenes-v3-${{ hashFiles('App/*.swift', 'Core/*.swift', 'Scripts/Windows*.swift', 'Scripts/windows-art.sh', 'Art/**') }}
       - if: steps.art.outputs.cache-hit != 'true'
         run: bash Scripts/windows-art.sh
-      - run: cd build/Scenes && zip -q -0 ../scenes.zip *
+      - run: cd build/Scenes && zip -q -3 ../scenes.zip *
       - uses: actions/upload-artifact@v4
         with:
           name: scenes
