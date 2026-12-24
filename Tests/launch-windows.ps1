@@ -5,6 +5,7 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only run on a disposable Windows ru
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class SetupWizard {
     // WPF windows hidden from the taskbar can have an owner and no MainWindowHandle.
@@ -26,19 +27,38 @@ public static class SetupWizard {
         }, IntPtr.Zero);
         return result;
     }
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr data);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int length);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint msg, int length, StringBuilder text, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint msg, IntPtr w, IntPtr l);
-    public static void Advance() {
-        var wizard = FindWindow("TWizardForm", null);
-        if (wizard == IntPtr.Zero) return;
-        foreach (string caption in new[] { "&Next >", "&Install", "&Finish" }) {
-            var button = FindWindowEx(wizard, IntPtr.Zero, "TNewButton", caption);
-            if (button != IntPtr.Zero && IsWindowVisible(button) && IsWindowEnabled(button))
-                PostMessage(button, 0xF5, IntPtr.Zero, IntPtr.Zero);
-        }
+    public static void Advance(uint installer, bool trace) {
+        EnumWindows(delegate(IntPtr wizard, IntPtr data) {
+            uint owner;
+            GetWindowThreadProcessId(wizard, out owner);
+            if (owner != installer || !IsWindowVisible(wizard)) return true;
+            var cls = new StringBuilder(256);
+            GetClassName(wizard, cls, cls.Capacity);
+            if (trace) Console.WriteLine("Setup window: " + cls);
+            // Inno Setup can nest navigation buttons in panels. Read the actual
+            // control caption with WM_GETTEXT across the process boundary.
+            EnumChildWindows(wizard, delegate(IntPtr child, IntPtr unused) {
+                if (!IsWindowVisible(child) || !IsWindowEnabled(child)) return true;
+                GetClassName(child, cls, cls.Capacity);
+                if (!cls.ToString().Contains("Button")) return true;
+                var text = new StringBuilder(128);
+                IntPtr result;
+                SendMessageTimeout(child, 0xD, text.Capacity, text, 2, 500, out result);
+                var label = text.ToString().Replace("&", "").Trim(' ', '>', '<');
+                if (trace) Console.WriteLine("Setup control: " + cls + " " + label);
+                if (label != "Next" && label != "Install" && label != "Finish" && label != "Yes") return true;
+                Console.WriteLine("Setup: " + label);
+                PostMessage(child, 0xF5, IntPtr.Zero, IntPtr.Zero);
+                return false;
+            }, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
     }
 }
 '@
@@ -56,7 +76,8 @@ if ($UpgradeSetupId) {
 }
 $exe = Join-Path $dir 'Naifrog.exe'
 for ($i=0; $i -lt 240 -and !$setup.HasExited; $i++) {
-    [SetupWizard]::Advance()
+    $wizard = Get-Process -Name "$($setup.ProcessName).tmp" -ErrorAction SilentlyContinue
+    if ($wizard) { [SetupWizard]::Advance($wizard.Id, ($i % 20 -eq 3)) }
     Start-Sleep -Milliseconds 500
 }
 if (!$setup.HasExited -or $setup.ExitCode -ne 0) {
