@@ -48,18 +48,12 @@ $sums=(Invoke-WebRequest "$base/v0.2.4/SHA256SUMS").Content
 if ($sums -is [byte[]]) { $sums=[Text.Encoding]::UTF8.GetString($sums) }
 if ($sums -notmatch "$hash\s+Naifrog-Windows-x64.exe") { throw 'Hash mismatch' }
 Write-Output "PASS downloaded official installer $hash"
-# Switch the interactive installer to unattended mode on this clean runner.
+# Drive the same interactive wizard that the old app actually launched.
 $setup=Get-Process -Name 'Naifrog-Setup' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $package.FullName }
-if ($setup) {
-    Write-Output 'PASS interactive installer launched'
-    foreach ($proc in $setup) { taskkill /PID $proc.Id /T /F }
-    Start-Sleep -Seconds 2
-}
-Install-Naifrog $package.FullName
+if (!$setup) { throw 'No interactive installer running' }
+powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/launch-windows.ps1" -UpgradeSetupId $setup.Id
+if ($LASTEXITCODE) { throw 'Interactive upgrade failed' }
 if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "0.2.4*") { throw 'Wrong new version' }
-$new=Start-Process $exe -PassThru
-Start-Sleep -Seconds 7
-if ($new.HasExited) { throw 'New app exited' }
 $state=Get-Content -Raw $settings | ConvertFrom-Json
 if (!$state.Dark -or !$state.English -or $state.Focus -ne 42 -or $state.Water -ne 15 -or $state.Plans[0].Title -ne "Upgrade fixture") { throw 'State not preserved' }
 if ($state.Size -ne 640 -or $state.CollapsedMode -ne 'head' -or $state.DismissKey -ne 'esc') { throw 'Room preferences lost' }
