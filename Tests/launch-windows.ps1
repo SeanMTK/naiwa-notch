@@ -108,13 +108,18 @@ try {
     if (!$originalId) { throw 'Setup did not launch Naifrog' }
     $close = Wait-Room $true
     Write-Output 'PASS interactive setup automatically opened the room and it stayed visible'
-    $shell = New-Object -ComObject WScript.Shell
     $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '奶蛙 Naifrog.lnk'
     $start = Join-Path ([Environment]::GetFolderPath('Programs')) 'Naifrog.lnk'
     foreach ($link in @($desktop, $start)) {
-        if (!(Test-Path $link) -or $shell.CreateShortcut($link).TargetPath -ne $exe) { throw "Bad shortcut $link" }
+        if (!(Test-Path -LiteralPath $link -PathType Leaf)) {
+            if ($log) { Select-String -Path $log -Pattern 'shortcut|\.lnk|icon:' }
+            Get-ChildItem -LiteralPath (Split-Path $link) -Filter '*.lnk' | Select-Object FullName
+            throw "Missing shortcut $link"
+        }
+        # Let Explorer resolve the Unicode link. Assert it wakes this exact installed exe.
         $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Wait-Room $false
+        Write-Output "Opening $link"
         Start-Process -FilePath $link
         Start-Sleep -Seconds 2
         $close = Wait-Room $true

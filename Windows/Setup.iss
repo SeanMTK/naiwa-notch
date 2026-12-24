@@ -19,7 +19,7 @@ WizardStyle=modern
 [Files]
 Source: "..\build\win\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
-Name: "{autoprograms}\Naifrog"; Filename: "{app}\Naifrog.exe"
-Name: "{autodesktop}\奶蛙 Naifrog"; Filename: "{app}\Naifrog.exe"
+Name: "{userprograms}\Naifrog"; Filename: "{app}\Naifrog.exe"
+Name: "{userdesktop}\奶蛙 Naifrog"; Filename: "{app}\Naifrog.exe"
 [Run]
 Filename: "{app}\Naifrog.exe"; Flags: nowait skipifsilent
