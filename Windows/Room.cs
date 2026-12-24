@@ -114,9 +114,18 @@ partial class Room : Window
                 return 1;
             }
         }
+        // Create the signal before taking the mutex so a second launch during startup is remembered.
+        using var showRoom = new System.Threading.EventWaitHandle(false,
+            System.Threading.EventResetMode.AutoReset, @"Local\Naifrog.Notch.ShowRoom");
         using var mutex = new System.Threading.Mutex(true, @"Local\Naifrog.Notch", out bool first);
-        if (!first) return 0;
-        return app.Run(new Room(false));
+        if (!first) { showRoom.Set(); return 0; }
+        var room = new Room(false);
+        room.ShowFromLaunch();
+        room.timer.Tick += (_, _) =>
+        {
+            if (showRoom.WaitOne(0)) room.ShowFromLaunch();
+        };
+        return app.Run(room);
     }
 
     Room(bool test)
@@ -167,8 +176,7 @@ partial class Room : Window
             if (!testing && page is "home" or "settings" && e.Delta > 0 && !busy && !confirm && alert == null)
                 Open("");
         };
-        Open("");
-        if (test) return;
+        if (test) { Open(""); return; }
         tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         tray.Text = "Naifrog";
         tray.Visible = true;
@@ -194,6 +202,24 @@ partial class Room : Window
         timer.Tick += (_, _) => Tick();
         timer.Interval = TimeSpan.FromMilliseconds(100);
         timer.Start();
+    }
+
+    bool launchAfterShow;
+
+    void ShowFromLaunch()
+    {
+        if (stage != null)
+        {
+            launchAfterShow = true;
+            ReturnHome();
+            return;
+        }
+        // Keep active reminders, animations and unsaved edits intact.
+        if (page != "home" && !Editing && !recordingShortcut && !busy && !confirm && alert == null)
+            Open("home");
+        // A launch may happen while the pointer is nowhere near the room.
+        // MouseLeave restores normal collapse behavior without changing the pin setting.
+        leave = DateTime.MaxValue;
     }
 
     void MenuItems()

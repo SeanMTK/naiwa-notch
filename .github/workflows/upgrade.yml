@@ -1,4 +1,4 @@
-name: Verify published 0.2.2 to 0.2.3 update
+name: Verify published 0.2.3 to 0.2.4 update
 on: workflow_dispatch
 permissions:
   contents: read

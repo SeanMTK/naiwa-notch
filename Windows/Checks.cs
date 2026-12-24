@@ -12,6 +12,16 @@ partial class Room
     void CheckFeatures()
     {
         static void Require(bool ok, string name) { if (!ok) throw new InvalidOperationException(name); }
+        ShowFromLaunch();
+        Require(page == "home" && leave == DateTime.MaxValue && !pinned, "visible until first visit");
+        Open("");
+        prefs.CollapsedMode = "head";
+        Open("");
+        ShowFromLaunch();
+        Require(page == "home" && prefs.CollapsedMode == "head", "launch from top head");
+        prefs.CollapsedMode = "hidden";
+        Open("");
+        Require(leave != DateTime.MaxValue, "normal collapse after launch");
         Require(ReminderMinutes.SequenceEqual(new[] { 5, 15, 30, 60 }), "reminder presets");
         Require(Night(23 * 60, 1320, 480) && Night(1, 1320, 480) && !Night(480, 1320, 480), "night");
         var t = Now;

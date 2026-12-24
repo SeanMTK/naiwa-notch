@@ -18,7 +18,9 @@ This public beta has yet to be notarized by Apple. If macOS cannot verify the de
 
 **[Download for Windows 10 (2004+) / 11 x64 (EXE)](https://github.com/xuyanggao81-gif/naiwa-notch/releases/latest/download/Naifrog-Windows-x64.exe)**
 
-Launch Naifrog from Start. Hover at the top center of the primary display for 0.2 seconds or click the tray icon. The room hides completely by default on screens without a notch. Choose **Settings → General → Top Head** to keep a draggable frog visible. Click the middle of the top bar to close.
+The room opens at the top of your main display when installation finishes. Double-click **奶蛙 Naifrog** on the desktop or choose **Naifrog** in Start to reopen it, even when the app is already running.
+
+Click the middle of the top bar to collapse the room. It hides completely by default. Hover at the top center of the primary display for 0.2 seconds or click the tray icon to reopen it. Choose **Settings → General → Top Head** to keep a draggable frog visible.
 
 - **Reminders and focus** · Select the bell to enable water or exercise reminders. Drag the ring, use the wheel or pick a preset. Click the speech bubble after a scheduled reminder or preview. Click the desk to link a task, start focus or enable overtime.
 - **Tasks and calendar** · Enter HH:mm for a task alert. Create events with + and export .ics files. Connecting classic Outlook reads eight days of events from the default calendar every five minutes. Only “Save to Outlook” writes to it. Disconnecting removes the cached entries.

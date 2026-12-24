@@ -268,7 +268,13 @@ partial class Room
                 Opacity = 1; stage.Close(); stage = null; show.Stop();
                 ClearDismissHotKeys();
                 timer.Interval = TimeSpan.FromMilliseconds(250);
-                Open(preview ? "routine" : ""); return;
+                if (launchAfterShow)
+                {
+                    launchAfterShow = false;
+                    ShowFromLaunch();
+                }
+                else Open(preview ? "routine" : "");
+                return;
             }
         }
         int frame = (int)(t * 20);

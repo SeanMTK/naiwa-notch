@@ -1,10 +1,11 @@
-[Setup]
+﻿[Setup]
 AppId=Naifrog.Notch
 AppName=Naifrog
 AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Naifrog
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
+DisableFinishedPage=yes
 UninstallDisplayIcon={app}\Naifrog.exe
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -19,5 +20,6 @@ WizardStyle=modern
 Source: "..\build\win\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{autoprograms}\Naifrog"; Filename: "{app}\Naifrog.exe"
+Name: "{autodesktop}\奶蛙 Naifrog"; Filename: "{app}\Naifrog.exe"
 [Run]
-Filename: "{app}\Naifrog.exe"; Description: "Open Naifrog"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Naifrog.exe"; Flags: nowait skipifsilent
